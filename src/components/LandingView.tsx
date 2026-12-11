@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { getSpecularColors, useTheme } from '../context/ThemeContext';
 import { ComplaintRecord, PortalView } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
@@ -15,7 +15,7 @@ interface LandingViewProps {
   onOpenReportModal: () => void;
 }
 
-export function LandingView({
+export const LandingView = memo(function LandingView({
   complaints,
   onNavigatePortal,
   onOpenLogin,
@@ -26,8 +26,8 @@ export function LandingView({
   const specularCard = getSpecularColors(isDark, 0.08);
 
   const glassSurface = isDark
-    ? 'bg-white/[0.06] backdrop-blur-xl border border-white/15 ring-1 ring-inset ring-white/10 shadow-xl shadow-black/30'
-    : 'bg-white/60 backdrop-blur-xl border border-black/12 ring-1 ring-inset ring-white/80 shadow-lg shadow-black/8';
+    ? 'bg-white/[0.06] backdrop-blur-sm border border-white/15 ring-1 ring-inset ring-white/10 shadow-xl shadow-black/30'
+    : 'bg-white/70 backdrop-blur-sm border border-black/12 ring-1 ring-inset ring-white/80 shadow-lg shadow-black/8';
   const glassInfoCard = `${glassSurface} ${
     isDark ? 'hover:border-white/25' : 'hover:border-black/22'
   }`;
@@ -72,6 +72,8 @@ export function LandingView({
           lightAngle={120}
           brightness={isDark ? 0.8 : 0.9}
           opacity={isDark ? 0.72 : 0.72}
+          quality="low"
+          dpr={1}
           mouseInteraction
           swellOnClick
         />
@@ -96,25 +98,25 @@ export function LandingView({
             }`}
           />
 
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-section-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-section-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.28, ease: EASE_SETTLE }}
-              className="lg:col-span-7 flex flex-col gap-gutter-lg pt-gutter-md"
+              className="lg:col-span-7 flex flex-col items-center text-center gap-gutter-lg pt-gutter-md"
             >
               <h1 className="font-display text-display-lg-mobile md:text-display-lg text-dark-on-surface text-balance">
                 Stop cyber fraud before funds leave the network.
               </h1>
 
-              <p className="font-body text-body-lg text-dark-on-surface-variant max-w-prose text-pretty">
+              <p className="font-body text-body-lg text-dark-on-surface-variant max-w-prose mx-auto text-pretty">
                 An integrated cybercrime intelligence and investigation platform
                 connecting victims, police investigators and banking
                 institutions to identify fraud networks, coordinate responses and
                 accelerate fund recovery.
               </p>
 
-              <div className="flex flex-wrap items-center gap-gutter-md pt-gutter-xs">
+              <div className="flex flex-wrap items-center justify-center gap-gutter-md pt-gutter-xs">
                 <button
                   type="button"
                   onClick={onOpenReportModal}
@@ -157,10 +159,10 @@ export function LandingView({
               className="lg:col-span-5"
             >
               <article
-                className={`rounded-md backdrop-blur-xl p-gutter-lg flex flex-col gap-gutter-md border transition-colors ${
+                className={`rounded-md backdrop-blur-md p-gutter-lg flex flex-col gap-gutter-md border transition-colors ${
                   isDark
                     ? 'bg-white/[0.06] border-white/15 ring-1 ring-inset ring-white/10 shadow-2xl shadow-black/40'
-                    : 'bg-white/60 border-black/12 ring-1 ring-inset ring-white/80 shadow-xl shadow-black/10'
+                    : 'bg-white/65 border-black/12 ring-1 ring-inset ring-white/80 shadow-xl shadow-black/10'
                 }`}
               >
                 <header className="flex items-start justify-between gap-gutter-md">
@@ -200,10 +202,10 @@ export function LandingView({
                       onChange={(e) => setTrackQuery(e.target.value)}
                       placeholder="CS-2026-00142"
                       aria-describedby="track-hint"
-                      className={`w-full rounded backdrop-blur-md border px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none ${
+                      className={`w-full rounded border px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none ${
                         isDark
                           ? 'bg-white/[0.06] border-white/15'
-                          : 'bg-white/65 border-black/12'
+                          : 'bg-white/75 border-black/12'
                       }`}
                     />
                     <span
@@ -226,10 +228,10 @@ export function LandingView({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.16, ease: EASE_SETTLE }}
-                      className={`rounded backdrop-blur-md border p-gutter-md flex flex-col gap-gutter-sm ${
+                      className={`rounded border p-gutter-md flex flex-col gap-gutter-sm ${
                         isDark
                           ? 'bg-white/[0.04] border-white/12'
-                          : 'bg-white/50 border-black/10'
+                          : 'bg-white/60 border-black/10'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-gutter-sm">
@@ -342,10 +344,10 @@ export function LandingView({
         {/* Live Platform Statistics */}
         <section
           aria-label="Live platform statistics"
-          className={`border-b backdrop-blur-xl ${
+          className={`border-b backdrop-blur-md ${
             isDark
               ? 'border-white/12 bg-white/[0.04]'
-              : 'border-black/10 bg-white/50'
+              : 'border-black/10 bg-white/60'
           }`}
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg flex flex-col gap-gutter-md">
@@ -517,10 +519,10 @@ export function LandingView({
             <button
               type="button"
               onClick={onOpenLogin}
-              className={`cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm min-h-10 rounded backdrop-blur-xl border text-dark-on-surface font-label text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm min-h-10 rounded backdrop-blur-sm border text-dark-on-surface font-label text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer ${
                 isDark
                   ? 'bg-white/[0.08] border-white/15 hover:bg-white/[0.14]'
-                  : 'bg-white/65 border-black/12 hover:bg-white/85'
+                  : 'bg-white/70 border-black/12 hover:bg-white/85'
               }`}
             >
               Sign In to Portal
@@ -1058,10 +1060,10 @@ export function LandingView({
 
       {/* Footer */}
       <footer
-        className={`relative z-10 border-t backdrop-blur-xl ${
+        className={`relative z-10 border-t backdrop-blur-md ${
           isDark
             ? 'border-white/12 bg-white/[0.04]'
-            : 'border-black/10 bg-white/55'
+            : 'border-black/10 bg-white/65'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-lg">
@@ -1101,4 +1103,4 @@ export function LandingView({
       </footer>
     </div>
   );
-}
+});

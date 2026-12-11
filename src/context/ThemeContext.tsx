@@ -18,8 +18,8 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: 'dark',
-  isDark: true,
+  theme: 'light',
+  isDark: false,
   setTheme: () => {},
   toggleTheme: () => {},
 });
@@ -32,7 +32,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage access failures
     }
-    return 'dark';
+    return 'light';
   });
 
   useLayoutEffect(() => {

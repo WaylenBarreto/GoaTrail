@@ -1,8 +1,5 @@
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import { useEffect, useState } from 'react';
-import { AdminPortalView } from './components/AdminPortalView';
-import { BankOfficerPortalView } from './components/BankOfficerPortalView';
-import { InvestigatorPortalView } from './components/InvestigatorPortalView';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { LandingView } from './components/LandingView';
 import { MobilePortalBar } from './components/MobilePortalBar';
 import {
@@ -12,8 +9,28 @@ import {
   RequestHistoryModal,
 } from './components/Modals';
 import { TopTaskBar } from './components/TopTaskBar';
-import { VictimPortalView } from './components/VictimPortalView';
 import { ThemeProvider } from './context/ThemeContext';
+
+const VictimPortalView = lazy(() =>
+  import('./components/VictimPortalView').then((m) => ({
+    default: m.VictimPortalView,
+  }))
+);
+const InvestigatorPortalView = lazy(() =>
+  import('./components/InvestigatorPortalView').then((m) => ({
+    default: m.InvestigatorPortalView,
+  }))
+);
+const BankOfficerPortalView = lazy(() =>
+  import('./components/BankOfficerPortalView').then((m) => ({
+    default: m.BankOfficerPortalView,
+  }))
+);
+const AdminPortalView = lazy(() =>
+  import('./components/AdminPortalView').then((m) => ({
+    default: m.AdminPortalView,
+  }))
+);
 import { INITIAL_BANK_LOGS, INITIAL_COMPLAINTS } from './data/initialData';
 import {
   BankComplianceEntry,
@@ -482,45 +499,49 @@ export default function App() {
             />
           )}
 
-          {portal === 'victim' && (
-            <VictimPortalView
-              complaints={complaints}
-              activeCaseId={activeCaseId}
-              onSelectCase={setActiveCaseId}
-              onNavigatePortal={(p) => handleNavigatePortal(p)}
-              onOpenAdditionalInfo={(id) => setAdditionalInfoCaseId(id)}
-              onAddEvidence={handleAddEvidence}
-              onMarkUpdatesRead={handleMarkUpdatesRead}
-            />
-          )}
+          {portal !== 'landing' && (
+            <Suspense fallback={null}>
+              {portal === 'victim' && (
+                <VictimPortalView
+                  complaints={complaints}
+                  activeCaseId={activeCaseId}
+                  onSelectCase={setActiveCaseId}
+                  onNavigatePortal={(p) => handleNavigatePortal(p)}
+                  onOpenAdditionalInfo={(id) => setAdditionalInfoCaseId(id)}
+                  onAddEvidence={handleAddEvidence}
+                  onMarkUpdatesRead={handleMarkUpdatesRead}
+                />
+              )}
 
-          {portal === 'investigator' && (
-            <InvestigatorPortalView
-              complaints={complaints}
-              onNavigatePortal={handleNavigatePortal}
-              onUpdatePriority={handleUpdatePriority}
-              onDispatchBankDirective={handleDispatchBankDirective}
-            />
-          )}
+              {portal === 'investigator' && (
+                <InvestigatorPortalView
+                  complaints={complaints}
+                  onNavigatePortal={handleNavigatePortal}
+                  onUpdatePriority={handleUpdatePriority}
+                  onDispatchBankDirective={handleDispatchBankDirective}
+                />
+              )}
 
-          {portal === 'bank' && (
-            <BankOfficerPortalView
-              complaints={complaints}
-              bankLogs={bankLogs}
-              onNavigatePortal={(p) => handleNavigatePortal(p)}
-              onOpenRequestHistory={() => setShowRequestHistory(true)}
-              onAcknowledgeRequest={handleAcknowledgeRequest}
-              onSubmitBankResponse={handleSubmitBankResponse}
-            />
-          )}
+              {portal === 'bank' && (
+                <BankOfficerPortalView
+                  complaints={complaints}
+                  bankLogs={bankLogs}
+                  onNavigatePortal={(p) => handleNavigatePortal(p)}
+                  onOpenRequestHistory={() => setShowRequestHistory(true)}
+                  onAcknowledgeRequest={handleAcknowledgeRequest}
+                  onSubmitBankResponse={handleSubmitBankResponse}
+                />
+              )}
 
-          {portal === 'admin' && (
-            <AdminPortalView
-              complaints={complaints}
-              bankLogs={bankLogs}
-              onNavigatePortal={handleNavigatePortal}
-              onResetDemo={handleResetDemo}
-            />
+              {portal === 'admin' && (
+                <AdminPortalView
+                  complaints={complaints}
+                  bankLogs={bankLogs}
+                  onNavigatePortal={handleNavigatePortal}
+                  onResetDemo={handleResetDemo}
+                />
+              )}
+            </Suspense>
           )}
         </motion.div>
       </AnimatePresence>

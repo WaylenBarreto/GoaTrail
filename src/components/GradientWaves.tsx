@@ -123,6 +123,7 @@ uniform float uSteps;
 uniform float uStride;
 uniform vec3 uIntro;
 uniform vec3 uSwells[${MAX_SWELLS}];
+uniform int uSwellCount;
 uniform float uSwellWidth;
 out vec4 outColor;
 
@@ -153,6 +154,7 @@ vec3 surface(vec2 xy) {
   float dx = amp * (freq.x * cx * (1.0 + bend) + freq.y * cy * twist);
   float dy = amp * (freq.x * cx * bend + freq.y * cy);
   for (int k = 0; k < ${MAX_SWELLS}; k++) {
+    if (k >= uSwellCount) break;
     vec3 sw = uSwells[k];
     if (sw.z <= 0.0) continue;
     float u = (xy.x - sw.x) / uSwellWidth;
@@ -273,6 +275,7 @@ const UNIFORM_NAMES = [
   'uStride',
   'uIntro',
   'uSwells',
+  'uSwellCount',
   'uSwellWidth',
 ] as const;
 
@@ -519,7 +522,19 @@ export function GradientWaves({
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.useProgram(program);
 
+    let reduced = prefersReduced();
+    const mql =
+      typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMotionChange = () => {
+      reduced = mql?.matches ?? false;
+      wake();
+    };
+    mql?.addEventListener?.('change', onMotionChange);
+
     const swellData = new Float32Array(MAX_SWELLS * 3);
+    const rectCache = { left: 0, top: 0, width: 1, height: 1, dirty: true };
     const state = {
       width: 1,
       height: 1,
@@ -538,6 +553,17 @@ export function GradientWaves({
       swells: [] as SwellPoint[],
       quiet: 0,
       seen: null as InternalSettings | null,
+      staticUploadedFor: null as InternalSettings | null,
+      resUploaded: false,
+    };
+
+    const syncRect = () => {
+      const r = container.getBoundingClientRect();
+      rectCache.left = r.left;
+      rectCache.top = r.top;
+      rectCache.width = Math.max(r.width, 1);
+      rectCache.height = Math.max(r.height, 1);
+      rectCache.dirty = false;
     };
 
     const fit = () => {
@@ -551,51 +577,63 @@ export function GradientWaves({
       state.height = height;
       canvas.width = width;
       canvas.height = height;
+      state.resUploaded = false;
     };
 
     const measure = () => {
       state.cssWidth = container.clientWidth;
       state.cssHeight = container.clientHeight;
+      rectCache.dirty = true;
       state.quiet = 0;
       wake();
     };
 
-    const introProgress = (s: InternalSettings, reduced: boolean) => {
-      if (!s.intro || reduced || state.introAt < 0) return 1;
+    const introProgress = (s: InternalSettings, isReduced: boolean) => {
+      if (!s.intro || isReduced || state.introAt < 0) return 1;
       return clamp((state.clock - state.introAt) / INTRO_SECONDS, 0, 1);
     };
 
-    const render = (reduced: boolean) => {
+    const render = (isReduced: boolean) => {
       const s = settingsRef.current;
-      gl.viewport(0, 0, state.width, state.height);
-      gl.uniform2f(u.uResolution, state.width, state.height);
+      if (!state.resUploaded) {
+        gl.viewport(0, 0, state.width, state.height);
+        gl.uniform2f(u.uResolution, state.width, state.height);
+        state.resUploaded = true;
+      }
+      if (state.staticUploadedFor !== s) {
+        gl.uniform1f(u.uAmplitude, s.amplitude);
+        gl.uniform1f(u.uWaveScale, s.waveScale);
+        gl.uniform1f(u.uWaveRatio, s.waveRatio);
+        gl.uniform1f(u.uSwell, s.swell);
+        gl.uniform1f(u.uTurbulence, s.turbulence);
+        gl.uniform1f(u.uHeight, s.height);
+        gl.uniform1f(u.uTilt, s.tilt);
+        gl.uniform1f(u.uZoom, s.zoom);
+        gl.uniform1f(u.uFogDepth, s.fogDepth);
+        gl.uniform1f(u.uBrightness, s.brightness);
+        gl.uniform1f(u.uOpacity, s.opacity);
+        gl.uniform1f(u.uGrain, s.grain);
+        gl.uniform3fv(u.uHorizon, s.horizon);
+        gl.uniform3fv(u.uWave, s.wave);
+        gl.uniform3fv(u.uCrest, s.crest);
+        const paperColor = s.paper ?? [0, 0, 0];
+        gl.uniform3f(
+          u.uBackground,
+          paperColor[0],
+          paperColor[1],
+          paperColor[2]
+        );
+        gl.uniform1f(u.uOpaque, s.paper ? 1 : 0);
+        gl.uniform1f(u.uLight, s.lightMode ? 1 : 0);
+        gl.uniform1f(u.uRelief, s.relief);
+        gl.uniform1f(u.uSheen, s.sheen);
+        gl.uniform1f(u.uSteps, s.steps);
+        gl.uniform1f(u.uSwellWidth, SWELL_WIDTH);
+        state.staticUploadedFor = s;
+      }
       gl.uniform1f(u.uTime, state.time);
       gl.uniform1f(u.uClock, state.clock);
-      gl.uniform1f(u.uAmplitude, s.amplitude);
-      gl.uniform1f(u.uWaveScale, s.waveScale);
-      gl.uniform1f(u.uWaveRatio, s.waveRatio);
-      gl.uniform1f(u.uSwell, s.swell);
-      gl.uniform1f(u.uTurbulence, s.turbulence);
-      gl.uniform1f(u.uHeight, s.height);
-      gl.uniform1f(u.uTilt, s.tilt);
-      gl.uniform1f(u.uZoom, s.zoom);
       gl.uniform2f(u.uLook, state.look[0], state.look[1]);
-      gl.uniform1f(u.uFogDepth, s.fogDepth);
-      gl.uniform1f(u.uBrightness, s.brightness);
-      gl.uniform1f(u.uOpacity, s.opacity);
-      gl.uniform1f(u.uGrain, s.grain);
-      gl.uniform3fv(u.uHorizon, s.horizon);
-      gl.uniform3fv(u.uWave, s.wave);
-      gl.uniform3fv(u.uCrest, s.crest);
-      const paperColor = s.paper ?? [0, 0, 0];
-      gl.uniform3f(
-        u.uBackground,
-        paperColor[0],
-        paperColor[1],
-        paperColor[2]
-      );
-      gl.uniform1f(u.uOpaque, s.paper ? 1 : 0);
-      gl.uniform1f(u.uLight, s.lightMode ? 1 : 0);
       const elevation = 0.52;
       const angle = s.lightAngle + state.steer[0] * s.mouseStrength * 2;
       const altitude = elevation - state.steer[1] * s.mouseStrength * 0.7;
@@ -605,15 +643,12 @@ export function GradientWaves({
         Math.cos(altitude) * Math.sin(angle),
         Math.sin(altitude)
       );
-      gl.uniform1f(u.uRelief, s.relief);
-      gl.uniform1f(u.uSheen, s.sheen);
-      gl.uniform1f(u.uSteps, s.steps);
       const slope =
         s.amplitude *
         ((s.waveScale / 7) * (1 + Math.abs(s.swell) / 20) +
           ((s.waveScale * s.waveRatio) / 3) *
             (1 + Math.abs(s.turbulence) / 23));
-      const progress = introProgress(s, reduced);
+      const progress = introProgress(s, isReduced);
       const shown = Math.min(1, progress / 0.22);
       const crestLift =
         160 *
@@ -625,25 +660,27 @@ export function GradientWaves({
         crestLift,
         1 - settle * settle * (3 - 2 * settle)
       );
-      swellData.fill(0);
+      const swellCount = state.swells.length;
       let swellPeak = 0;
-      state.swells.forEach((swellItem, index) => {
-        const age = state.clock - swellItem.at;
-        const life = age / SWELL_SECONDS;
-        const envelope =
-          (1 - Math.exp(-age / 0.25)) * Math.pow(1 - life, 1.6);
-        const lift = s.amplitude * SWELL_GAIN * envelope;
-        swellData.set([swellItem.x - age * 12, swellItem.y, lift], index * 3);
-        swellPeak = Math.max(swellPeak, lift);
-      });
-      gl.uniform3fv(u.uSwells, swellData);
-      gl.uniform1f(u.uSwellWidth, SWELL_WIDTH);
+      if (swellCount > 0) {
+        swellData.fill(0);
+        for (let index = 0; index < swellCount; index++) {
+          const swellItem = state.swells[index];
+          const age = state.clock - swellItem.at;
+          const life = age / SWELL_SECONDS;
+          const envelope =
+            (1 - Math.exp(-age / 0.25)) * Math.pow(1 - life, 1.6);
+          const lift = s.amplitude * SWELL_GAIN * envelope;
+          swellData.set([swellItem.x - age * 12, swellItem.y, lift], index * 3);
+          swellPeak = Math.max(swellPeak, lift);
+        }
+        gl.uniform3fv(u.uSwells, swellData);
+      }
+      gl.uniform1i(u.uSwellCount, swellCount);
       gl.uniform1f(
         u.uStride,
         0.9 / Math.max(1, (slope + (swellPeak * 0.86) / SWELL_WIDTH) / 1.5)
       );
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -653,7 +690,6 @@ export function GradientWaves({
       const s = settingsRef.current;
       const dt = state.last ? Math.min((now - state.last) / 1000, 0.1) : 0;
       state.last = now;
-      const reduced = prefersReduced();
       state.clock += dt;
       if (state.introAt < 0) state.introAt = state.clock;
       if (!s.paused && !reduced) state.time += dt * s.speed;
@@ -677,9 +713,11 @@ export function GradientWaves({
       const turning =
         Math.abs(steerX - state.steer[0]) + Math.abs(steerY - state.steer[1]) >
         0.0005;
-      state.swells = state.swells.filter(
-        (swellItem) => state.clock - swellItem.at < SWELL_SECONDS
-      );
+      if (state.swells.length > 0) {
+        state.swells = state.swells.filter(
+          (swellItem) => state.clock - swellItem.at < SWELL_SECONDS
+        );
+      }
 
       const still = s.paused || reduced;
       const transient =
@@ -705,16 +743,20 @@ export function GradientWaves({
     wakeRef.current = wake;
 
     const local = (event: PointerEvent) => {
-      const rect = container.getBoundingClientRect();
+      if (rectCache.dirty) syncRect();
       return {
-        x: (event.clientX - rect.left) / Math.max(rect.width, 1),
-        y: (event.clientY - rect.top) / Math.max(rect.height, 1),
+        x: (event.clientX - rectCache.left) / rectCache.width,
+        y: (event.clientY - rectCache.top) / rectCache.height,
         inside:
-          event.clientX >= rect.left &&
-          event.clientX <= rect.right &&
-          event.clientY >= rect.top &&
-          event.clientY <= rect.bottom,
+          event.clientX >= rectCache.left &&
+          event.clientX <= rectCache.left + rectCache.width &&
+          event.clientY >= rectCache.top &&
+          event.clientY <= rectCache.top + rectCache.height,
       };
+    };
+
+    const onScrollOrResize = () => {
+      rectCache.dirty = true;
     };
 
     const onMove = (event: PointerEvent) => {
@@ -732,7 +774,7 @@ export function GradientWaves({
 
     const onDown = (event: PointerEvent) => {
       const s = settingsRef.current;
-      if (!s.swellOnClick || event.button !== 0 || prefersReduced()) return;
+      if (!s.swellOnClick || event.button !== 0 || reduced) return;
       if (
         event.target instanceof Element &&
         event.target.closest(
@@ -764,6 +806,7 @@ export function GradientWaves({
     sizes.observe(container);
     measure();
     document.addEventListener('visibilitychange', wake);
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerdown', onDown);
     document.documentElement.addEventListener('pointerleave', onLeave);
@@ -772,9 +815,11 @@ export function GradientWaves({
     return () => {
       cancelAnimationFrame(state.raf);
       wakeRef.current = null;
+      mql?.removeEventListener?.('change', onMotionChange);
       document.removeEventListener('visibilitychange', wake);
       visibility.disconnect();
       sizes.disconnect();
+      window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerdown', onDown);
       document.documentElement.removeEventListener('pointerleave', onLeave);

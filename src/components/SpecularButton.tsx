@@ -306,15 +306,30 @@ export function SpecularButton({
     const probe = document
       .createElement('canvas')
       .getContext('2d', { willReadFrequently: true });
-    const reduce =
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const mql = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+    let reduce = mql?.matches ?? false;
+    const onMotionChange = () => {
+      reduce = mql?.matches ?? false;
+      wake();
+    };
+    mql?.addEventListener?.('change', onMotionChange);
     const colors = new Map<string, [number, number, number]>();
     const view = { width: 1, height: 1, ratio: 1 };
+    const rectCache = { left: 0, top: 0, width: 1, height: 1, dirty: true };
     const pointer = { x: 0, y: 0, known: false };
-    const state = { spot: 0, level: 0, press: 0, ready: false };
+    const state = { spot: 0, level: 0, press: 0, ready: false, wasNear: false };
     let raf = 0;
     let last = 0;
     let visible = true;
+
+    const syncRect = () => {
+      const r = button.getBoundingClientRect();
+      rectCache.left = r.left;
+      rectCache.top = r.top;
+      rectCache.width = Math.max(1, r.width);
+      rectCache.height = Math.max(1, r.height);
+      rectCache.dirty = false;
+    };
 
     const toRgb = (value: string): [number, number, number] => {
       const cached = colors.get(value);
@@ -349,12 +364,12 @@ export function SpecularButton({
 
     const aim = (s: SpecularSettings) => {
       if (!s.followMouse || s.disabled || !pointer.known) return null;
-      const rect = button.getBoundingClientRect();
-      const scale = rect.width / view.width || 1;
+      if (rectCache.dirty) syncRect();
+      const scale = rectCache.width / view.width || 1;
       const halfX = view.width / 2;
       const halfY = view.height / 2;
-      const x = (pointer.x - rect.left - rect.width / 2) / scale;
-      const y = (rect.top + rect.height / 2 - pointer.y) / scale;
+      const x = (pointer.x - rectCache.left - rectCache.width / 2) / scale;
+      const y = (rectCache.top + rectCache.height / 2 - pointer.y) / scale;
       const distance = Math.hypot(
         Math.max(Math.abs(x) - halfX, 0),
         Math.max(Math.abs(y) - halfY, 0)
@@ -458,6 +473,7 @@ export function SpecularButton({
         Math.abs(diff) > 0.0002 ||
         Math.abs(level - state.level) > 0.001 ||
         state.press > 0.002;
+      state.wasNear = steering;
       if (settling || (spinning && !steering)) raf = requestAnimationFrame(frame);
       else last = 0;
     };
@@ -470,7 +486,8 @@ export function SpecularButton({
       const box = entry?.borderBoxSize?.[0];
       view.width = Math.max(1, box ? box.inlineSize : button.offsetWidth);
       view.height = Math.max(1, box ? box.blockSize : button.offsetHeight);
-      view.ratio = Math.min(window.devicePixelRatio || 1, 3);
+      view.ratio = Math.min(window.devicePixelRatio || 1, 2);
+      rectCache.dirty = true;
       canvas.width = Math.max(
         1,
         Math.round((view.width + PAD * 2) * view.ratio)
@@ -483,11 +500,26 @@ export function SpecularButton({
       wake();
     };
 
+    const onScroll = () => {
+      rectCache.dirty = true;
+    };
+
     const onPointerMove = (event: PointerEvent) => {
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       pointer.known = true;
-      wake();
+      const s = settingsRef.current;
+      if (!s.followMouse || s.disabled || !visible) return;
+      if (rectCache.dirty) syncRect();
+      const pad = s.proximity + 24;
+      const inRange =
+        event.clientX >= rectCache.left - pad &&
+        event.clientX <= rectCache.left + rectCache.width + pad &&
+        event.clientY >= rectCache.top - pad &&
+        event.clientY <= rectCache.top + rectCache.height + pad;
+      if (inRange || state.wasNear || raf) {
+        wake();
+      }
     };
 
     const onPointerDown = (event: PointerEvent) => {
@@ -521,6 +553,7 @@ export function SpecularButton({
       }
     });
     intersection.observe(button);
+    window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerEnd, { passive: true });
     window.addEventListener('pointercancel', onPointerEnd, { passive: true });
@@ -532,8 +565,10 @@ export function SpecularButton({
     return () => {
       cancelAnimationFrame(raf);
       wakeRef.current = null;
+      mql?.removeEventListener?.('change', onMotionChange);
       resizeObserver.disconnect();
       intersection.disconnect();
+      window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
