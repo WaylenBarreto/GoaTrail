@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /victims/{uid}/reports/{reportId} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
+      }
+      allow read: if owner();
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['description', 'amountPaise', 'createdAt', 'status'])
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0 && request.resource.data.description.size() <= 4000
+        && request.resource.data.amountPaise is int && request.resource.data.amountPaise > 0
+        && request.resource.data.amountPaise <= 9007199254740991
+        && request.resource.data.createdAt == request.time && request.resource.data.status == 'Reported';
+    }
+    match /portalComplaints/{caseId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
+    match /portalBankLogs/{logId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
+    match /portalInstitutions/{instId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
+    match /portalCampaigns/{campaignId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || request.auth.token.email_verified == true);
+      allow write: if false;
+    }
+    match /userEmails/{emailId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
+  }
+}

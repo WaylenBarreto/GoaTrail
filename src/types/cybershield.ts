@@ -17,6 +17,79 @@ export interface EvidenceItem {
   category: string;
   note?: string;
   uploadedAt: string;
+  ocrMethod?: string;
+  extractedTextPreview?: string;
+  chunkCount?: number;
+  extractedIdentifiers?: string[];
+}
+
+export interface Neo4jGraphNode {
+  id: string;
+  label: string;
+  type: 'Case' | 'Victim' | 'Identifier' | 'Bank' | 'Transaction' | 'Document';
+  meta?: Record<string, unknown>;
+}
+
+export interface Neo4jGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  type: string;
+}
+
+export interface CampaignPattern {
+  id: string;
+  title: string;
+  patternType:
+    | 'SHARED_MULE_HUB'
+    | 'MULTI_HOP_CASCADE'
+    | 'CIRCULAR_SWEEP'
+    | 'SINGLE_INCIDENT_LEAD';
+  patternLabel: string;
+  severity: 'Critical' | 'High' | 'Elevated';
+  confidenceScore: number;
+  totalExposure: number;
+  frozenAmount: number;
+  caseCount: number;
+  caseIds: string[];
+  victimCount: number;
+  bankChain: string[];
+  sharedIdentifiers: string[];
+  fraudTypes?: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  summary: string;
+}
+
+export interface CampaignLinkerResponse {
+  connected: boolean;
+  campaigns: CampaignPattern[];
+  tacticalBrief?: string;
+  analyzedAt?: string;
+  stats?: { nodeCount: number; edgeCount: number; campaignCount?: number };
+}
+
+export interface Neo4jGraphData {
+  connected: boolean;
+  nodes: Neo4jGraphNode[];
+  edges: Neo4jGraphEdge[];
+  clusters: FraudNetworkCluster[];
+  campaigns?: CampaignPattern[];
+  stats: { nodeCount: number; edgeCount: number; campaignCount?: number };
+}
+
+export interface RagQueryResult {
+  answer: string;
+  citations: Array<{
+    caseId: string;
+    fileName: string;
+    sha256: string;
+    chunkIndex: number;
+    ocrMethod?: string;
+    excerpt: string;
+  }>;
+  model: string;
+  retrievedChunks: number;
 }
 
 export interface AuthorizedUpdate {
@@ -81,6 +154,32 @@ export interface ComplaintRecord {
   timeline: TimelineStep[];
   evidence: EvidenceItem[];
   updates: AuthorizedUpdate[];
+  groqAnalysis?: {
+    summary: string;
+    recommendedAction: string;
+    model: string;
+    analyzedAt: string;
+  };
+}
+
+export interface InstitutionUnit {
+  id: string;
+  name: string;
+  lead: string;
+  protocol: string;
+  status: 'Active' | 'Maintenance';
+}
+
+export interface RegisteredUserRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  provider: string;
+  role: string;
+  emailVerified: boolean;
+  createdAt: string;
+  lastLoginAt: string;
 }
 
 export interface FraudNetworkCluster {

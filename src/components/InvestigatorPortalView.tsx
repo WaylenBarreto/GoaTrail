@@ -1,8 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getSpecularColors, useTheme } from '../context/ThemeContext';
-import { FRAUD_NETWORK_CLUSTERS } from '../data/initialData';
-import { ComplaintRecord, PortalView } from '../types/cybershield';
+import {
+  CampaignLinkerResponse,
+  CampaignPattern,
+  ComplaintRecord,
+  FraudNetworkCluster,
+  Neo4jGraphData,
+  PortalView,
+  RagQueryResult,
+} from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
 import {
   EASE_EXIT,
@@ -11,6 +18,7 @@ import {
   SPRING_INDICATOR,
 } from '../utils/motion';
 import { BrandLogo } from './BrandLogo';
+import { FraudGraphCanvas } from './FraudGraphCanvas';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
 import { SpecularButton } from './SpecularButton';
 
@@ -20,8 +28,18 @@ interface InvestigatorPortalViewProps {
   onUpdatePriority: (
     caseId: string,
     priority: 'High' | 'Medium' | 'Standard'
-  ) => void;
-  onDispatchBankDirective: (caseId: string, note: string) => void;
+  ) => void | Promise<void>;
+  onDispatchBankDirective: (caseId: string, note: string) => void | Promise<void>;
+  onAnalyzeWithGroq?: (
+    narrative: string,
+    caseId?: string
+  ) => Promise<Record<string, unknown>>;
+  onQueryRag?: (question: string, caseId?: string) => Promise<RagQueryResult>;
+  onFetchNeo4jGraph?: (
+    caseId?: string,
+    syncFirst?: boolean
+  ) => Promise<Neo4jGraphData>;
+  onRunCampaignLinker?: (withAiBrief?: boolean) => Promise<CampaignLinkerResponse>;
 }
 
 type PriorityFilter = 'All' | 'High' | 'Medium' | 'Standard';
@@ -31,13 +49,15 @@ export function InvestigatorPortalView({
   onNavigatePortal,
   onUpdatePriority,
   onDispatchBankDirective,
+  onAnalyzeWithGroq,
+  onQueryRag,
+  onFetchNeo4jGraph,
+  onRunCampaignLinker,
 }: InvestigatorPortalViewProps) {
   const { isDark } = useTheme();
   const specular = getSpecularColors(isDark, 0.06);
 
-  const [selectedId, setSelectedId] = useState(
-    complaints[0]?.id ?? 'CS-2026-00142'
-  );
+  const [selectedId, setSelectedId] = useState(complaints[0]?.id ?? '');
   const selected =
     complaints.find((c) => c.id === selectedId) ?? complaints[0];
 
@@ -46,6 +66,76 @@ export function InvestigatorPortalView({
   const [activeClusterId, setActiveClusterId] = useState<string | null>(null);
   const [directiveNote, setDirectiveNote] = useState('');
   const [dispatchFeedback, setDispatchFeedback] = useState<string | null>(null);
+  const [groqBusy, setGroqBusy] = useState(false);
+  const [groqError, setGroqError] = useState<string | null>(null);
+  const [neoGraph, setNeoGraph] = useState<Neo4jGraphData | null>(null);
+  const [neoBusy, setNeoBusy] = useState(false);
+  const [neoError, setNeoError] = useState<string | null>(null);
+  const [campaignRes, setCampaignRes] = useState<CampaignLinkerResponse | null>(null);
+  const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
+  const [campaignBusy, setCampaignBusy] = useState(false);
+  const [campaignError, setCampaignError] = useState<string | null>(null);
+  const [ragQuestion, setRagQuestion] = useState('');
+  const [ragAllCases, setRagAllCases] = useState(false);
+  const [ragBusy, setRagBusy] = useState(false);
+  const [ragResult, setRagResult] = useState<RagQueryResult | null>(null);
+  const [ragError, setRagError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!onFetchNeo4jGraph) return;
+    let active = true;
+    setNeoBusy(true);
+    setNeoError(null);
+    onFetchNeo4jGraph('', false)
+      .then((data) => {
+        if (active) setNeoGraph(data);
+      })
+      .catch((err) => {
+        if (active)
+          setNeoError(
+            err instanceof Error ? err.message : 'Neo4j graph fetch failed.'
+          );
+      })
+      .finally(() => {
+        if (active) setNeoBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [complaints.length, onFetchNeo4jGraph]);
+
+  // Build live fraud network clusters directly from Firestore complaints (no dummy clusters).
+  const clusters = useMemo<FraudNetworkCluster[]>(() => {
+    if (neoGraph?.connected && neoGraph.clusters.length > 0) {
+      return neoGraph.clusters;
+    }
+    const groups = new Map<string, ComplaintRecord[]>();
+    for (const c of complaints) {
+      const key = c.suspectIdentifier?.trim().toLowerCase();
+      if (!key) continue;
+      groups.set(key, [...(groups.get(key) || []), c]);
+    }
+    let idx = 1;
+    return Array.from(groups.entries()).map(([, items]) => {
+      const first = items[0];
+      const idText = first.suspectIdentifier;
+      const identifierType: FraudNetworkCluster['identifierType'] =
+        idText.includes('@')
+          ? 'UPI Handle'
+          : /^[6-9]\d{9}$/.test(idText)
+            ? 'Phone Number'
+            : 'Beneficiary Account';
+      return {
+        id: `NET-GOA-${String(idx++).padStart(2, '0')}`,
+        identifier: idText,
+        identifierType,
+        linkedCaseIds: items.map((i) => i.id),
+        totalExposure: items.reduce((sum, i) => sum + i.reportedAmount, 0),
+        primaryBank: first.bankShort,
+        stationLead: first.stationShort,
+      };
+    });
+  }, [complaints]);
 
   const filteredComplaints = useMemo(() => {
     if (priorityFilter === 'All') {
@@ -66,16 +156,32 @@ export function InvestigatorPortalView({
     0
   );
 
-  const activeCluster = useMemo(
-    () =>
-      activeClusterId
-        ? FRAUD_NETWORK_CLUSTERS.find((cl) => cl.id === activeClusterId) ?? null
-        : null,
-    [activeClusterId]
-  );
-
-  // Build deterministic node coordinates for up to 4 visible graph complaints
-  const graphCases = useMemo(() => complaints.slice(0, 4), [complaints]);
+  if (!selected) {
+    return (
+      <div className="min-h-screen relative flex flex-col bg-dark-surface text-dark-on-surface">
+        <SilkShaderCanvas variant="fixed" />
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 bg-dark-surface/60 pointer-events-none z-0"
+        />
+        <main className="relative z-10 flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-gutter-xl flex flex-col items-center justify-center text-center">
+          <div className="rounded-md bg-dark-surface-container border border-dark-outline-variant p-gutter-xl flex flex-col items-center gap-gutter-md max-w-lg w-full">
+            <span className="material-symbols-outlined text-4xl text-dark-primary">
+              policy
+            </span>
+            <h1 className="font-headline text-headline-md text-dark-on-surface">
+              Investigator Queue Empty
+            </h1>
+            <p className="font-body text-body-md text-dark-on-surface-variant">
+              No active complaints have been filed yet. New victim submissions
+              appear here in real time for triage, money-mule tracing, and bank
+              freeze coordination.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const scrollToSection = (tab: 'queue' | 'graph', elementId: string) => {
     setActiveNav(tab);
@@ -96,7 +202,7 @@ export function InvestigatorPortalView({
       return;
     }
     setActiveClusterId(clusterId);
-    const cl = FRAUD_NETWORK_CLUSTERS.find((item) => item.id === clusterId);
+    const cl = clusters.find((item) => item.id === clusterId);
     if (cl && cl.linkedCaseIds.length > 0) {
       handleSelectCase(cl.linkedCaseIds[0]);
     }
@@ -114,35 +220,80 @@ export function InvestigatorPortalView({
     );
   };
 
-  const isCaseHighlightedInGraph = (caseId: string) => {
-    if (activeCluster) {
-      return activeCluster.linkedCaseIds.includes(caseId);
+  const handleSyncNeo4j = async () => {
+    if (!onFetchNeo4jGraph || neoBusy) return;
+    setNeoBusy(true);
+    setNeoError(null);
+    try {
+      const data = await onFetchNeo4jGraph('', true);
+      setNeoGraph(data);
+    } catch (err) {
+      setNeoError(
+        err instanceof Error ? err.message : 'Network graph sync failed.'
+      );
+    } finally {
+      setNeoBusy(false);
     }
-    return selected.id === caseId;
   };
 
-  const isHopHighlighted = (hopId: 'SBI' | 'ICICI' | 'HDFC' | 'AXIS') => {
-    if (activeCluster) {
-      if (activeCluster.id === 'NET-GOA-01') {
-        return hopId === 'HDFC' || hopId === 'SBI';
-      }
-      if (activeCluster.id === 'NET-GOA-02') {
-        return hopId === 'SBI' || hopId === 'ICICI';
-      }
+  const handleRunCampaignLinker = async () => {
+    if (!onRunCampaignLinker || campaignBusy) return;
+    setCampaignBusy(true);
+    setCampaignError(null);
+    try {
+      const res = await onRunCampaignLinker(true);
+      setCampaignRes(res);
+    } catch (err) {
+      setCampaignError(
+        err instanceof Error ? err.message : 'Campaign pattern linking failed.'
+      );
+    } finally {
+      setCampaignBusy(false);
     }
-    if (selected.bankShort === 'HDFC') {
-      return hopId === 'HDFC' || hopId === 'SBI';
+  };
+
+  const campaigns: CampaignPattern[] = useMemo(() => {
+    if (campaignRes?.campaigns && campaignRes.campaigns.length > 0) {
+      return campaignRes.campaigns;
     }
-    if (selected.bankShort === 'SBI') {
-      return hopId === 'SBI' || hopId === 'ICICI';
+    if (neoGraph?.campaigns && neoGraph.campaigns.length > 0) {
+      return neoGraph.campaigns;
     }
-    if (selected.bankShort === 'ICICI') {
-      return hopId === 'ICICI';
+    return [];
+  }, [campaignRes?.campaigns, neoGraph?.campaigns]);
+
+  const handleRunRag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onQueryRag || !ragQuestion.trim() || ragBusy) return;
+    setRagBusy(true);
+    setRagError(null);
+    try {
+      const res = await onQueryRag(
+        ragQuestion.trim(),
+        ragAllCases ? '' : selected.id
+      );
+      setRagResult(res);
+    } catch (err) {
+      setRagError(err instanceof Error ? err.message : 'RAG query failed.');
+    } finally {
+      setRagBusy(false);
     }
-    if (selected.bankShort === 'Axis') {
-      return hopId === 'AXIS';
+  };
+
+  const handleRunGroq = async () => {
+    if (!onAnalyzeWithGroq || groqBusy) return;
+    setGroqBusy(true);
+    setGroqError(null);
+    try {
+      const narrative = `Case ${selected.id} | Fraud Type: ${selected.fraudType} | Bank: ${selected.bankName} | UTR: ${selected.utrReference} | Suspect: ${selected.suspectIdentifier} | Amount: INR ${selected.reportedAmount} | Description: ${selected.title}`;
+      await onAnalyzeWithGroq(narrative, selected.id);
+    } catch (err) {
+      setGroqError(
+        err instanceof Error ? err.message : 'Groq AI analysis failed.'
+      );
+    } finally {
+      setGroqBusy(false);
     }
-    return true;
   };
 
   return (
@@ -235,7 +386,7 @@ export function InvestigatorPortalView({
               Linked Network Clusters
             </span>
             <span className="font-headline text-title-lg sm:text-headline-md text-dark-primary tabular-nums">
-              {FRAUD_NETWORK_CLUSTERS.length}
+              {clusters.length}
             </span>
             <span className="font-label text-label-sm text-dark-on-surface-variant">
               Shared account &amp; UPI hops
@@ -267,444 +418,356 @@ export function InvestigatorPortalView({
           </article>
         </section>
 
-        {/* Main 12-Column Command & Network Graph Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
-          {/* Left 7 Columns: Fraud Network Graph + Case Triage Table */}
-          <section className="lg:col-span-7 flex flex-col gap-gutter-lg">
-            {/* Interactive Fraud Network Graph */}
-            <article
-              id="network-graph"
-              className="rounded-md bg-dark-surface-container-low/90 border border-dark-outline-variant p-4 sm:p-gutter-lg flex flex-col gap-gutter-md"
-            >
-              <header className="flex flex-wrap items-start justify-between gap-gutter-md">
-                <div className="flex flex-col gap-gutter-xs">
-                  <h2 className="font-title text-title-lg text-dark-on-surface">
-                    Fraud Network Intelligence Graph
-                  </h2>
-                  <p className="font-body text-body-md text-dark-on-surface-variant">
-                    Click any complaint node or network cluster to trace shared
-                    UPI handles and beneficiary mule hops.
-                  </p>
+        {/* Full-Width Interactive Fraud Network Graph + Details & Workflow */}
+        <article
+          id="network-graph"
+          className="rounded-md bg-dark-surface-container-low/90 border border-dark-outline-variant p-4 sm:p-gutter-lg flex flex-col gap-gutter-md"
+        >
+          <header className="flex flex-wrap items-start justify-between gap-gutter-md">
+            <div className="flex flex-col gap-gutter-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-title text-title-lg text-dark-on-surface">
+                  Money-Mule Network Graph
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-xs font-mono border border-dark-outline-variant text-dark-primary">
+                  {neoGraph?.connected
+                    ? `${neoGraph.stats.nodeCount} entities · ${neoGraph.stats.edgeCount} links`
+                    : `${complaints.length} active cases`}
+                </span>
+              </div>
+              <p className="font-body text-body-md text-dark-on-surface-variant">
+                Full-width interactive map of connected bank accounts, citizens, UPI handles, and onward transfer trails. Filter links or amount ranges on the right.
+              </p>
+              {neoError && (
+                <p className="font-mono text-xs text-red-400" role="alert">
+                  {neoError}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded bg-dark-surface-container border border-dark-outline-variant">
+              <button
+                type="button"
+                onClick={() => setActiveClusterId(null)}
+                className={`cs-btn-tactile px-2.5 py-1.5 min-h-[36px] rounded-sm font-mono text-mono-sm cursor-pointer ${
+                  activeClusterId === null
+                    ? 'bg-dark-primary text-dark-on-primary'
+                    : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+                }`}
+              >
+                ALL TRAILS
+              </button>
+              {clusters.map((cl) => (
+                <button
+                  key={cl.id}
+                  type="button"
+                  onClick={() => handleToggleCluster(cl.id)}
+                  className={`cs-btn-tactile px-2.5 py-1.5 min-h-[36px] rounded-sm font-mono text-mono-sm cursor-pointer ${
+                    activeClusterId === cl.id
+                      ? 'bg-dark-primary text-dark-on-primary'
+                      : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+                  }`}
+                >
+                  {cl.id}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          <FraudGraphCanvas
+            graph={neoGraph}
+            complaints={complaints}
+            selectedCaseId={selected.id}
+            onSelectCase={handleSelectCase}
+            onRefreshGraph={onFetchNeo4jGraph ? handleSyncNeo4j : undefined}
+            isSyncing={neoBusy}
+            campaigns={campaigns}
+            activeCampaignId={activeCampaignId}
+            onSelectCampaign={(cid) => {
+              setActiveCampaignId(cid);
+              const found = campaigns.find((cp) => cp.id === cid);
+              if (found?.caseIds[0]) {
+                handleSelectCase(found.caseIds[0]);
+              }
+            }}
+          />
+
+          {/* Campaign Linker · Pattern Recognition Strip */}
+          <div className="rounded bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-title text-title-sm text-dark-on-surface">
+                    Campaign Linker · Pattern Recognition
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono border border-dark-outline-variant text-dark-primary">
+                    {campaigns.length} linked pattern{campaigns.length === 1 ? '' : 's'}
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1 p-1 rounded bg-dark-surface-container border border-dark-outline-variant">
+                <p className="font-body text-xs text-dark-on-surface-variant">
+                  Detects shared mule beneficiaries, multi-hop cascades, and circular bank sweeps across complaints. Switch graph zoom to <span className="font-mono text-dark-on-surface">Patterns</span> (zoom out) to view aggregated campaigns or <span className="font-mono text-dark-on-surface">Forensic</span> (zoom in) for UTR &amp; edge details.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {activeCampaignId && (
                   <button
                     type="button"
-                    onClick={() => setActiveClusterId(null)}
-                    className={`cs-btn-tactile px-2.5 py-1.5 min-h-[36px] rounded-sm font-mono text-mono-sm cursor-pointer ${
-                      activeClusterId === null
-                        ? 'bg-dark-primary text-dark-on-primary'
-                        : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-                    }`}
+                    onClick={() => setActiveCampaignId(null)}
+                    className="px-2.5 py-1.5 rounded border border-dark-outline-variant text-xs font-label text-dark-on-surface-variant hover:text-dark-on-surface cursor-pointer"
                   >
-                    ALL TRAILS
+                    Clear Selection
                   </button>
-                  {FRAUD_NETWORK_CLUSTERS.map((cl) => (
-                    <button
-                      key={cl.id}
-                      type="button"
-                      onClick={() => handleToggleCluster(cl.id)}
-                      className={`cs-btn-tactile px-2.5 py-1.5 min-h-[36px] rounded-sm font-mono text-mono-sm cursor-pointer ${
-                        activeClusterId === cl.id
-                          ? 'bg-dark-primary text-dark-on-primary'
-                          : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-                      }`}
-                    >
-                      {cl.id}
-                    </button>
-                  ))}
-                </div>
-              </header>
-
-              <p className="sm:hidden font-label text-label-sm text-dark-on-surface-variant">
-                Swipe horizontally to inspect full hop graph
-              </p>
-
-              {/* Interactive SVG Topology Graph */}
-              <div className="rounded bg-dark-surface-container-lowest border border-dark-outline-variant p-gutter-sm overflow-x-auto touch-pan-x">
-                <svg
-                  viewBox="0 0 720 300"
-                  role="img"
-                  aria-label="Fraud network topology connecting complaints, suspect handles, and beneficiary bank accounts"
-                  className="w-full min-w-[540px] h-auto select-none"
-                >
-                  {/* Column Legend Labels */}
-                  <text
-                    x="18"
-                    y="22"
-                    fill={isDark ? '#71717A' : '#52525B'}
-                    fontSize="10"
-                    fontFamily="Spline Sans Mono, monospace"
+                )}
+                {onRunCampaignLinker && (
+                  <button
+                    type="button"
+                    disabled={campaignBusy}
+                    onClick={handleRunCampaignLinker}
+                    className="px-3 py-1.5 rounded bg-dark-primary text-dark-on-primary font-label text-xs disabled:opacity-50 cursor-pointer"
                   >
-                    COMPLAINTS (VICTIM INTAKE)
-                  </text>
-                  <text
-                    x="275"
-                    y="22"
-                    fill={isDark ? '#71717A' : '#52525B'}
-                    fontSize="10"
-                    fontFamily="Spline Sans Mono, monospace"
-                  >
-                    SUSPECT IDENTIFIER
-                  </text>
-                  <text
-                    x="530"
-                    y="22"
-                    fill={isDark ? '#71717A' : '#52525B'}
-                    fontSize="10"
-                    fontFamily="Spline Sans Mono, monospace"
-                  >
-                    BENEFICIARY / HOP ACCOUNT
-                  </text>
-
-                  {/* Edges: Complaint -> Suspect Identifier */}
-                  {graphCases.map((c, idx) => {
-                    const y = 62 + idx * 64;
-                    const active = isCaseHighlightedInGraph(c.id);
-                    return (
-                      <path
-                        key={`edge-cs-${c.id}`}
-                        d={`M 186 ${y} C 228 ${y}, 235 ${y}, 272 ${y}`}
-                        fill="none"
-                        stroke={
-                          active
-                            ? isDark
-                              ? '#FFFFFF'
-                              : '#111318'
-                            : isDark
-                              ? '#3F3F46'
-                              : '#D4D4D8'
-                        }
-                        strokeWidth={active ? 1.8 : 1.2}
-                        strokeDasharray={active ? 'none' : '4 4'}
-                        opacity={active ? 0.95 : 0.45}
-                        style={{ transition: 'opacity 180ms ease, stroke 180ms ease' }}
-                      />
-                    );
-                  })}
-
-                  {/* Edges: Suspect Identifier -> Layer-1 Bank Account */}
-                  {graphCases.map((c, idx) => {
-                    const y = 62 + idx * 64;
-                    const active = isCaseHighlightedInGraph(c.id);
-                    const targetY =
-                      c.bankShort === 'HDFC'
-                        ? 62
-                        : c.bankShort === 'SBI'
-                          ? 126
-                          : c.bankShort === 'ICICI'
-                            ? 190
-                            : 254;
-                    return (
-                      <path
-                        key={`edge-bnk-${c.id}`}
-                        d={`M 464 ${y} C 498 ${y}, 500 ${targetY}, 530 ${targetY}`}
-                        fill="none"
-                        stroke={
-                          active
-                            ? isDark
-                              ? '#FFFFFF'
-                              : '#111318'
-                            : isDark
-                              ? '#3F3F46'
-                              : '#D4D4D8'
-                        }
-                        strokeWidth={active ? 1.8 : 1.2}
-                        opacity={active ? 0.95 : 0.45}
-                        style={{ transition: 'opacity 180ms ease, stroke 180ms ease' }}
-                      />
-                    );
-                  })}
-
-                  {/* Inter-Bank Mule Hop Links (NET-GOA-01: HDFC->SBI, NET-GOA-02: SBI->ICICI) */}
-                  <path
-                    d="M 694 62 C 714 62, 714 126, 694 126"
-                    fill="none"
-                    stroke={
-                      isHopHighlighted('HDFC') && isHopHighlighted('SBI')
-                        ? isDark
-                          ? '#FFFFFF'
-                          : '#111318'
-                        : isDark
-                          ? '#52525B'
-                          : '#A1A1AA'
-                    }
-                    strokeWidth={
-                      isHopHighlighted('HDFC') && isHopHighlighted('SBI')
-                        ? 2
-                        : 1.2
-                    }
-                    strokeDasharray="4 3"
-                    opacity={
-                      isHopHighlighted('HDFC') && isHopHighlighted('SBI')
-                        ? 0.95
-                        : 0.45
-                    }
-                  />
-                  <path
-                    d="M 694 126 C 714 126, 714 190, 694 190"
-                    fill="none"
-                    stroke={
-                      isHopHighlighted('SBI') && isHopHighlighted('ICICI')
-                        ? isDark
-                          ? '#FFFFFF'
-                          : '#111318'
-                        : isDark
-                          ? '#52525B'
-                          : '#A1A1AA'
-                    }
-                    strokeWidth={
-                      isHopHighlighted('SBI') && isHopHighlighted('ICICI')
-                        ? 2
-                        : 1.2
-                    }
-                    strokeDasharray="4 3"
-                    opacity={
-                      isHopHighlighted('SBI') && isHopHighlighted('ICICI')
-                        ? 0.95
-                        : 0.45
-                    }
-                  />
-
-                  {/* Complaint Nodes (Column 1) */}
-                  {graphCases.map((c, idx) => {
-                    const y = 62 + idx * 64;
-                    const isSelectedNode = selected.id === c.id;
-                    const active = isCaseHighlightedInGraph(c.id);
-                    return (
-                      <g
-                        key={`node-cs-${c.id}`}
-                        onClick={() => handleSelectCase(c.id)}
-                        className="cursor-pointer"
-                        opacity={active ? 1 : 0.5}
-                        style={{ transition: 'opacity 180ms ease' }}
-                      >
-                        <rect
-                          x="16"
-                          y={y - 22}
-                          width="170"
-                          height="44"
-                          rx="6"
-                          fill={
-                            isSelectedNode
-                              ? isDark
-                                ? '#222226'
-                                : '#E4E4E7'
-                              : isDark
-                                ? '#111114'
-                                : '#FFFFFF'
-                          }
-                          stroke={
-                            isSelectedNode
-                              ? isDark
-                                ? '#FFFFFF'
-                                : '#111318'
-                              : isDark
-                                ? '#27272A'
-                                : '#D4D4D8'
-                          }
-                          strokeWidth={isSelectedNode ? 1.5 : 1}
-                        />
-                        <text
-                          x="28"
-                          y={y - 4}
-                          fill={
-                            isSelectedNode
-                              ? isDark
-                                ? '#FFFFFF'
-                                : '#09090B'
-                              : isDark
-                                ? '#FAFAFA'
-                                : '#09090B'
-                          }
-                          fontSize="11"
-                          fontWeight="600"
-                          fontFamily="Spline Sans Mono, monospace"
-                        >
-                          {c.id}
-                        </text>
-                        <text
-                          x="28"
-                          y={y + 12}
-                          fill={isDark ? '#A1A1AA' : '#52525B'}
-                          fontSize="10"
-                          fontFamily="Instrument Sans, sans-serif"
-                        >
-                          {c.victimName} · {formatINR(c.reportedAmount)}
-                        </text>
-                      </g>
-                    );
-                  })}
-
-                  {/* Suspect Handle Nodes (Column 2) */}
-                  {graphCases.map((c, idx) => {
-                    const y = 62 + idx * 64;
-                    const active = isCaseHighlightedInGraph(c.id);
-                    const handleLabel = c.suspectIdentifier.split(' · ')[0];
-                    return (
-                      <g
-                        key={`node-sup-${c.id}`}
-                        onClick={() => handleSelectCase(c.id)}
-                        className="cursor-pointer"
-                        opacity={active ? 1 : 0.5}
-                        style={{ transition: 'opacity 180ms ease' }}
-                      >
-                        <rect
-                          x="272"
-                          y={y - 22}
-                          width="192"
-                          height="44"
-                          rx="6"
-                          fill={isDark ? '#18181B' : '#F4F4F5'}
-                          stroke={
-                            active
-                              ? isDark
-                                ? '#71717A'
-                                : '#111318'
-                              : isDark
-                                ? '#27272A'
-                                : '#D4D4D8'
-                          }
-                          strokeWidth="1"
-                        />
-                        <text
-                          x="284"
-                          y={y - 4}
-                          fill={isDark ? '#FAFAFA' : '#09090B'}
-                          fontSize="11"
-                          fontFamily="Spline Sans Mono, monospace"
-                        >
-                          {handleLabel}
-                        </text>
-                        <text
-                          x="284"
-                          y={y + 12}
-                          fill={isDark ? '#A1A1AA' : '#52525B'}
-                          fontSize="10"
-                          fontFamily="Instrument Sans, sans-serif"
-                        >
-                          {c.fraudType} · {c.stationShort.split(' · ')[0]}
-                        </text>
-                      </g>
-                    );
-                  })}
-
-                  {/* Beneficiary & Hop Account Nodes (Column 3) */}
-                  {[
-                    {
-                      hop: 'HDFC' as const,
-                      y: 62,
-                      label: 'HDFC · XXXX-4821',
-                      sub: 'Hold ₹32,000 · NET-GOA-01',
-                      caseId: 'CS-2026-00142',
-                    },
-                    {
-                      hop: 'SBI' as const,
-                      y: 126,
-                      label: 'SBI · XXXX-9104',
-                      sub: 'Shared Mule · Hop ₹16,500',
-                      caseId: 'CS-2026-00138',
-                    },
-                    {
-                      hop: 'ICICI' as const,
-                      y: 190,
-                      label: 'ICICI · XXXX-3319',
-                      sub: 'Shared Mule · Hop ₹41,000',
-                      caseId: 'CS-2026-00131',
-                    },
-                    {
-                      hop: 'AXIS' as const,
-                      y: 254,
-                      label: 'Axis · XXXX-7740',
-                      sub: 'Recovered ₹45,000',
-                      caseId: 'CS-2026-00125',
-                    },
-                  ].map((bankNode) => {
-                    const active = isHopHighlighted(bankNode.hop);
-                    return (
-                      <g
-                        key={bankNode.label}
-                        onClick={() => handleSelectCase(bankNode.caseId)}
-                        className="cursor-pointer"
-                        opacity={active ? 1 : 0.5}
-                        style={{ transition: 'opacity 180ms ease' }}
-                      >
-                        <rect
-                          x="530"
-                          y={bankNode.y - 22}
-                          width="164"
-                          height="44"
-                          rx="6"
-                          fill={isDark ? '#111114' : '#FFFFFF'}
-                          stroke={
-                            active
-                              ? isDark
-                                ? '#FFFFFF'
-                                : '#111318'
-                              : isDark
-                                ? '#27272A'
-                                : '#D4D4D8'
-                          }
-                          strokeWidth={active ? 1.3 : 1}
-                        />
-                        <text
-                          x="542"
-                          y={bankNode.y - 4}
-                          fill={isDark ? '#FAFAFA' : '#09090B'}
-                          fontSize="11"
-                          fontWeight="600"
-                          fontFamily="Spline Sans Mono, monospace"
-                        >
-                          {bankNode.label}
-                        </text>
-                        <text
-                          x="542"
-                          y={bankNode.y + 12}
-                          fill={isDark ? '#A1A1AA' : '#52525B'}
-                          fontSize="10"
-                          fontFamily="Instrument Sans, sans-serif"
-                        >
-                          {bankNode.sub}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
+                    {campaignBusy ? 'Linking Patterns…' : 'Run Campaign Linker'}
+                  </button>
+                )}
               </div>
+            </div>
 
-              {/* Cluster Filter Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                {FRAUD_NETWORK_CLUSTERS.map((cluster) => {
-                  const isActiveCluster = activeClusterId === cluster.id;
+            {campaignError && (
+              <p className="text-xs font-mono text-red-400" role="alert">
+                {campaignError}
+              </p>
+            )}
+
+            {campaignRes?.tacticalBrief && (
+              <div className="rounded bg-dark-surface-container-low border border-dark-primary/30 px-3 py-2 text-xs font-body text-dark-on-surface">
+                <span className="font-mono text-[11px] text-dark-primary mr-2">
+                  CAMPAIGN BRIEF ({campaignRes.analyzedAt}):
+                </span>
+                {campaignRes.tacticalBrief}
+              </div>
+            )}
+
+            {campaigns.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-sm">
+                {campaigns.map((camp) => {
+                  const isActiveCamp = activeCampaignId === camp.id;
                   return (
                     <button
-                      key={cluster.id}
+                      key={camp.id}
                       type="button"
-                      onClick={() => handleToggleCluster(cluster.id)}
-                      className={`cs-interactive-card text-left rounded border p-gutter-md flex flex-col gap-gutter-sm cursor-pointer ${
-                        isActiveCluster
+                      onClick={() => {
+                        const next = isActiveCamp ? null : camp.id;
+                        setActiveCampaignId(next);
+                        if (next && camp.caseIds[0]) {
+                          handleSelectCase(camp.caseIds[0]);
+                        }
+                      }}
+                      className={`cs-interactive-card text-left rounded border p-3 flex flex-col gap-1.5 cursor-pointer ${
+                        isActiveCamp
                           ? 'bg-dark-surface-container-high border-dark-primary'
-                          : 'bg-dark-surface-container border-dark-outline-variant hover:border-dark-outline'
+                          : 'bg-dark-surface-container-low border-dark-outline-variant hover:border-dark-outline'
                       }`}
                     >
-                      <div className="w-full flex items-center justify-between gap-gutter-sm">
-                        <span className="font-mono text-mono-sm text-dark-primary">
-                          {cluster.id} · {cluster.primaryBank}
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="font-mono text-[11px] font-semibold text-dark-primary">
+                          {camp.patternLabel}
                         </span>
-                        <span className="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
-                          {formatINR(cluster.totalExposure)}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                            camp.severity === 'Critical'
+                              ? 'bg-red-500/15 text-red-400 border border-red-500/30'
+                              : camp.severity === 'High'
+                                ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                                : 'bg-blue-500/15 text-blue-400 border border-blue-500/30'
+                          }`}
+                        >
+                          {camp.severity} · {camp.confidenceScore}%
                         </span>
                       </div>
-                      <div className="font-mono text-mono-md text-dark-on-surface">
-                        {cluster.identifier}
-                      </div>
-                      <div className="font-label text-label-sm text-dark-on-surface-variant">
-                        Linked: {cluster.linkedCaseIds.join(' · ')}
+                      <span className="font-title text-sm text-dark-on-surface truncate w-full">
+                        {camp.title}
+                      </span>
+                      <span className="font-body text-[11px] text-dark-on-surface-variant line-clamp-2">
+                        {camp.summary}
+                      </span>
+                      <div className="flex items-center justify-between gap-2 pt-1 mt-auto border-t border-dark-outline-variant/60 text-[11px] font-mono text-dark-on-surface-variant w-full">
+                        <span>{camp.caseCount} cases · {camp.victimCount} victims</span>
+                        <span className="text-dark-on-surface font-semibold">
+                          {formatINR(camp.totalExposure)}
+                        </span>
                       </div>
                     </button>
                   );
                 })}
               </div>
-            </article>
+            )}
+          </div>
+
+          {/* Cluster Filter Cards */}
+          {clusters.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+              {clusters.map((cluster) => {
+                const isActiveCluster = activeClusterId === cluster.id;
+                return (
+                  <button
+                    key={cluster.id}
+                    type="button"
+                    onClick={() => handleToggleCluster(cluster.id)}
+                    className={`cs-interactive-card text-left rounded border p-gutter-md flex flex-col gap-gutter-sm cursor-pointer ${
+                      isActiveCluster
+                        ? 'bg-dark-surface-container-high border-dark-primary'
+                        : 'bg-dark-surface-container border-dark-outline-variant hover:border-dark-outline'
+                    }`}
+                  >
+                    <div className="w-full flex items-center justify-between gap-gutter-sm">
+                      <span className="font-mono text-mono-sm text-dark-primary">
+                        {cluster.id} · {cluster.primaryBank}
+                      </span>
+                      <span className="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">
+                        {formatINR(cluster.totalExposure)}
+                      </span>
+                    </div>
+                    <div className="font-mono text-mono-md text-dark-on-surface">
+                      {cluster.identifier}
+                    </div>
+                    <div className="font-label text-label-sm text-dark-on-surface-variant">
+                      Linked: {cluster.linkedCaseIds.join(' · ')}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Graph Details, Legend & Current Investigation Workflow (below trail clusters) */}
+          <section
+            aria-label="Graph details and investigation workflow"
+            className="pt-gutter-md border-t border-dark-outline-variant grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg"
+          >
+            {/* Graph Details & Entity Legend */}
+            <div className="lg:col-span-5 rounded bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-title text-title-sm text-dark-on-surface">
+                  Graph Details · Active Trail ({selected.id})
+                </h3>
+                <span className="font-mono text-xs text-dark-primary">
+                  {selected.priority} Priority
+                </span>
+              </div>
+              <p className="font-body text-xs text-dark-on-surface-variant leading-relaxed">
+                Each node tracks a real-time investigation entity. Hover any center dot to inspect UTR references or document links, or click a Bank/Victim node to focus its case below.
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-[#991b1b] border border-white shrink-0" />
+                  <span className="text-dark-on-surface">Bank Hub (degree count)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-[#84a91c] border border-white shrink-0" />
+                  <span className="text-dark-on-surface">Person / Victim</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-[#ea580c] shrink-0" />
+                  <span className="text-dark-on-surface">Mule UPI / Phone</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-[#0284c7] shrink-0" />
+                  <span className="text-dark-on-surface">Sealed Evidence Doc</span>
+                </div>
+              </div>
+              <div className="pt-2 border-t border-dark-outline-variant/60 flex flex-col gap-1 text-xs font-mono">
+                <div className="flex justify-between gap-2">
+                  <span className="text-dark-on-surface-variant">Complainant</span>
+                  <span className="text-dark-on-surface truncate">{selected.victimName} ({selected.location})</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-dark-on-surface-variant">Suspect Identifier</span>
+                  <span className="text-dark-primary truncate">{selected.suspectIdentifier || 'Pending extraction'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-dark-on-surface-variant">Money Trail Hop</span>
+                  <span className="text-dark-on-surface truncate">{selected.bankName} → {selected.outboundHop}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Current Investigation Workflow */}
+            <div className="lg:col-span-7 rounded bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-title text-title-sm text-dark-on-surface">
+                  Current Investigation Workflow
+                </h3>
+                <span className="font-mono text-xs text-dark-on-surface-variant">
+                  {selected.statusLabel}
+                </span>
+              </div>
+              <ol className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                {[
+                  {
+                    step: '01',
+                    title: 'Citizen Intake',
+                    detail: 'Complaint & UTR logged; receipts SHA-256 sealed.',
+                    done: true,
+                  },
+                  {
+                    step: '02',
+                    title: 'Graph Link',
+                    detail: 'Shared UPI & bank hops matched across cases.',
+                    done: Boolean(selected.suspectIdentifier || selected.outboundHop),
+                  },
+                  {
+                    step: '03',
+                    title: 'AI Triage',
+                    detail: 'Priority scored & evidence Q&A extracted.',
+                    done: selected.priority !== 'Standard' || selected.evidence.length > 0 || Boolean(selected.groqAnalysis),
+                  },
+                  {
+                    step: '04',
+                    title: 'Bank Hold',
+                    detail: 'Nodal desk directive issued for debit lien.',
+                    done: selected.frozenAmount > 0 || selected.acknowledged || selected.freezeStatus !== 'Pending Ack',
+                  },
+                  {
+                    step: '05',
+                    title: 'Recovery',
+                    detail: 'Court escrow release back to victim account.',
+                    done: selected.recoveredAmount > 0,
+                  },
+                ].map((stage) => (
+                  <li
+                    key={stage.step}
+                    className={`rounded border p-2.5 flex flex-col gap-1 ${
+                      stage.done
+                        ? 'bg-dark-surface-container-high border-dark-primary/50'
+                        : 'bg-dark-surface-container-low border-dark-outline-variant'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-xs font-semibold text-dark-primary">
+                        STEP {stage.step}
+                      </span>
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          stage.done ? 'bg-emerald-500' : 'bg-amber-500/70'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <span className="font-label text-xs font-semibold text-dark-on-surface">
+                      {stage.title}
+                    </span>
+                    <span className="font-body text-[11px] text-dark-on-surface-variant leading-snug">
+                      {stage.detail}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        </article>
+
+        {/* Main 12-Column Case Queue & Triage Workspace */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+          {/* Left 7 Columns: Case Triage Table */}
+          <section className="lg:col-span-7 flex flex-col gap-gutter-lg">
 
             {/* Centralized Case Queue */}
             <div
@@ -910,6 +973,48 @@ export function InvestigatorPortalView({
                   </div>
                 </div>
 
+                {/* AI Triage & Intelligence */}
+                <div className="flex flex-col gap-gutter-xs rounded bg-dark-surface-container border border-dark-outline-variant p-gutter-md">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label text-label-sm text-dark-on-surface-variant">
+                      Automated Case Triage
+                    </span>
+                    {onAnalyzeWithGroq && (
+                      <button
+                        type="button"
+                        disabled={groqBusy}
+                        onClick={handleRunGroq}
+                        className="px-2.5 py-1 rounded bg-dark-primary text-dark-on-primary font-label text-label-sm disabled:opacity-50 cursor-pointer"
+                      >
+                        {groqBusy ? 'Analyzing…' : 'Run AI Triage'}
+                      </button>
+                    )}
+                  </div>
+                  {selected.groqAnalysis ? (
+                    <div className="flex flex-col gap-1 text-xs">
+                      <p className="font-body text-dark-on-surface">
+                        {selected.groqAnalysis.summary}
+                      </p>
+                      <p className="font-mono text-dark-primary">
+                        Action: {selected.groqAnalysis.recommendedAction}
+                      </p>
+                      <span className="text-dark-on-surface-variant">
+                        Updated {selected.groqAnalysis.analyzedAt}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="font-body text-xs text-dark-on-surface-variant">
+                      Extract suspect identifiers, priority level, and
+                      recommended bank freeze action from the complaint narrative.
+                    </p>
+                  )}
+                  {groqError && (
+                    <p className="font-mono text-xs text-red-400" role="alert">
+                      {groqError}
+                    </p>
+                  )}
+                </div>
+
                 <div className="flex flex-col gap-gutter-xs">
                   <span className="font-label text-label-lg text-dark-on-surface">
                     Triage Priority
@@ -988,6 +1093,63 @@ export function InvestigatorPortalView({
                     </button>
                   </div>
                 </form>
+
+                {onQueryRag && (
+                  <form
+                    onSubmit={handleRunRag}
+                    className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-lg text-dark-on-surface">
+                        Evidence Document Assistant
+                      </span>
+                      <label className="flex items-center gap-1.5 text-xs text-dark-on-surface-variant cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ragAllCases}
+                          onChange={(e) => setRagAllCases(e.target.checked)}
+                        />
+                        All cases
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={ragQuestion}
+                        onChange={(e) => setRagQuestion(e.target.value)}
+                        placeholder="Ask about UTRs, UPI IDs, or amounts in uploaded files..."
+                        className="flex-1 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-3 py-2 text-sm text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={ragBusy || !ragQuestion.trim()}
+                        className="px-3 py-2 rounded bg-dark-primary text-dark-on-primary font-label text-label-sm disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        {ragBusy ? 'Searching…' : 'Ask'}
+                      </button>
+                    </div>
+                    {ragError && (
+                      <p className="text-xs font-mono text-red-400" role="alert">
+                        {ragError}
+                      </p>
+                    )}
+                    {ragResult && (
+                      <div className="rounded bg-dark-surface-container border border-dark-outline-variant p-3 flex flex-col gap-1.5 text-xs">
+                        <p className="font-body text-dark-on-surface whitespace-pre-wrap">
+                          {ragResult.answer.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1')}
+                        </p>
+                        {ragResult.citations.length > 0 && (
+                          <div className="font-mono text-dark-primary">
+                            Sources ({ragResult.retrievedChunks}):{' '}
+                            {ragResult.citations
+                              .map((c) => `${c.fileName} (${c.caseId})`)
+                              .join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </form>
+                )}
               </motion.section>
             </AnimatePresence>
           </aside>

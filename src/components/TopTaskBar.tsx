@@ -223,8 +223,8 @@ export function TopTaskBar({
               followMouse
               proximity={250}
               onClick={onOpenLogin}
-              title="Switch Portal"
-              aria-label="Switch Portal"
+              title="Account & Sign In"
+              aria-label="Account & Sign In"
               className={
                 activePortal === 'admin'
                   ? 'px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0'
@@ -235,15 +235,15 @@ export function TopTaskBar({
                 className="material-symbols-outlined text-title-md"
                 aria-hidden="true"
               >
-                swap_horiz
+                account_circle
               </span>
               {activePortal === 'admin' ? (
                 <>
-                  <span className="sm:hidden">Switch</span>
-                  <span className="hidden sm:inline">Switch Portal</span>
+                  <span className="sm:hidden">Account</span>
+                  <span className="hidden sm:inline">Account</span>
                 </>
               ) : (
-                <span className="sr-only">Switch Portal</span>
+                <span className="sr-only">Account & Sign In</span>
               )}
             </SpecularButton>
           )}

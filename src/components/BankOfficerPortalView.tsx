@@ -27,7 +27,7 @@ interface BankOfficerPortalViewProps {
   bankLogs: BankComplianceEntry[];
   onNavigatePortal: (portal: PortalView) => void;
   onOpenRequestHistory: () => void;
-  onAcknowledgeRequest: (caseId: string) => void;
+  onAcknowledgeRequest: (caseId: string) => void | Promise<void>;
   onSubmitBankResponse: (payload: {
     caseId: string;
     freezeOption: string;
@@ -35,7 +35,7 @@ interface BankOfficerPortalViewProps {
     lienReference: string;
     attachmentName?: string;
     attachmentHash?: string;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 export function BankOfficerPortalView({
@@ -50,7 +50,7 @@ export function BankOfficerPortalView({
   const specular = getSpecularColors(isDark, 0.06);
 
   const [selectedCaseId, setSelectedCaseId] = useState<string>(
-    complaints[0]?.id ?? 'CS-2026-00142'
+    complaints[0]?.id ?? ''
   );
   const selected =
     complaints.find((c) => c.id === selectedCaseId) ?? complaints[0];
@@ -58,11 +58,13 @@ export function BankOfficerPortalView({
   const [activeNav, setActiveNav] = useState<'requests' | 'freeze' | 'log'>(
     'requests'
   );
-  const [freezeOption, setFreezeOption] = useState(selected.freezeFormOption);
-  const [frozenInput, setFrozenInput] = useState(
-    formatINR(selected.frozenAmount)
+  const [freezeOption, setFreezeOption] = useState(
+    selected?.freezeFormOption ?? 'Partial Hold / Freeze Recorded'
   );
-  const [lienInput, setLienInput] = useState(selected.lienReference);
+  const [frozenInput, setFrozenInput] = useState(
+    formatINR(selected?.frozenAmount ?? 0)
+  );
+  const [lienInput, setLienInput] = useState(selected?.lienReference ?? '');
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -71,17 +73,44 @@ export function BankOfficerPortalView({
   const freezeSelectRef = useRef<HTMLSelectElement | null>(null);
 
   useEffect(() => {
+    if (!selected) return;
     setFreezeOption(selected.freezeFormOption);
     setFrozenInput(formatINR(selected.frozenAmount));
     setLienInput(selected.lienReference);
     setAttachmentFile(null);
     setFeedback(null);
   }, [
-    selected.id,
-    selected.freezeFormOption,
-    selected.frozenAmount,
-    selected.lienReference,
+    selected?.id,
+    selected?.freezeFormOption,
+    selected?.frozenAmount,
+    selected?.lienReference,
   ]);
+
+  if (!selected) {
+    return (
+      <div className="min-h-screen relative flex flex-col bg-dark-surface text-dark-on-surface">
+        <SilkShaderCanvas variant="fixed" />
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 bg-dark-surface/60 pointer-events-none z-0"
+        />
+        <main className="relative z-10 flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-gutter-xl flex flex-col items-center justify-center text-center">
+          <div className="rounded-md bg-dark-surface-container border border-dark-outline-variant p-gutter-xl flex flex-col items-center gap-gutter-md max-w-lg w-full">
+            <span className="material-symbols-outlined text-4xl text-dark-primary">
+              account_balance
+            </span>
+            <h1 className="font-headline text-headline-md text-dark-on-surface">
+              No Bank Freeze Requests Pending
+            </h1>
+            <p className="font-body text-body-md text-dark-on-surface-variant">
+              When complaints are filed in Firestore, bank directives and nodal
+              freeze requests appear here in real time.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const pendingAckCount = complaints.filter((c) => !c.acknowledged).length;
   const totalReported = complaints.reduce(
@@ -110,8 +139,8 @@ export function BankOfficerPortalView({
     }
   };
 
-  const handleAcknowledge = () => {
-    onAcknowledgeRequest(selected.id);
+  const handleAcknowledge = async () => {
+    await onAcknowledgeRequest(selected.id);
     setFeedback(
       `Acknowledged ${selected.bankRequestId} (${selected.id}) at ${currentISTTimestamp()}.`
     );
@@ -128,7 +157,7 @@ export function BankOfficerPortalView({
         ? await computeFileSha256(attachmentFile)
         : undefined;
 
-      onSubmitBankResponse({
+      await onSubmitBankResponse({
         caseId: selected.id,
         freezeOption,
         frozenAmount: parsedAmount,
@@ -144,6 +173,8 @@ export function BankOfficerPortalView({
       setFeedback(
         `Submitted bank response for ${selected.id}: ${freezeOption} (${formatINR(parsedAmount)}).`
       );
+    } catch {
+      setFeedback('Could not process the attachment. The bank response was not submitted.');
     } finally {
       setIsSubmitting(false);
     }

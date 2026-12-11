@@ -1,0 +1,18 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - firebase
+  firebase:
+    build: .
+    command: npx firebase emulators:start --only auth,firestore,functions --project demo-goatrail --config firebase.docker.json --import=/data --export-on-exit=/data
+    ports:
+      - "127.0.0.1:9099:9099"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - firebase-data:/data
+volumes:
+  firebase-data:

@@ -1,5 +1,21 @@
+import {
+  getRedirectResult,
+  isSignInWithEmailLink,
+  onIdTokenChanged,
+  signInWithEmailLink,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  onSnapshot,
+  orderBy,
+  query,
+} from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { AuthView } from './components/AuthView';
 import { LandingView } from './components/LandingView';
 import { MobilePortalBar } from './components/MobilePortalBar';
 import {
@@ -10,6 +26,19 @@ import {
 } from './components/Modals';
 import { TopTaskBar } from './components/TopTaskBar';
 import { ThemeProvider } from './context/ThemeContext';
+import { auth, db, functions } from './firebaseClient';
+import {
+  BankComplianceEntry,
+  CampaignLinkerResponse,
+  ComplaintRecord,
+  EvidenceItem,
+  InstitutionUnit,
+  Neo4jGraphData,
+  PortalView,
+  RagQueryResult,
+  RegisteredUserRecord,
+} from './types/cybershield';
+import { VIEW_TRANSITION } from './utils/motion';
 
 const VictimPortalView = lazy(() =>
   import('./components/VictimPortalView').then((m) => ({
@@ -31,49 +60,70 @@ const AdminPortalView = lazy(() =>
     default: m.AdminPortalView,
   }))
 );
-import { INITIAL_BANK_LOGS, INITIAL_COMPLAINTS } from './data/initialData';
-import {
-  BankComplianceEntry,
-  BankFreezeStatusLabel,
-  ComplaintRecord,
-  EvidenceItem,
-  PortalView,
-} from './types/cybershield';
-import { currentISTTimestamp, formatINR } from './utils/crypto';
-import { VIEW_TRANSITION } from './utils/motion';
 
-const STORAGE_KEY_CASES = 'cybershield_goa_cases_v1';
-const STORAGE_KEY_LOGS = 'cybershield_goa_logs_v1';
+const callPortalAction = httpsCallable<Record<string, unknown>, unknown>(
+  functions,
+  'portalAction'
+);
+const callGroqAnalyze = httpsCallable<
+  { narrative: string; caseId?: string },
+  Record<string, unknown>
+>(functions, 'analyzeFraudWithGroq');
+const callQueryRag = httpsCallable<
+  { question: string; caseId?: string },
+  RagQueryResult
+>(functions, 'queryEvidenceRag');
+const callGetNeo4jGraph = httpsCallable<
+  { caseId?: string; syncFirst?: boolean },
+  Neo4jGraphData
+>(functions, 'getNeo4jFraudGraph');
+const callLinkFraudCampaigns = httpsCallable<
+  { syncFirst?: boolean; withAiBrief?: boolean },
+  CampaignLinkerResponse
+>(functions, 'linkFraudCampaigns');
+const callRegisterUserProfile = httpsCallable<
+  { displayName?: string; email?: string; photoURL?: string; provider?: string },
+  Record<string, unknown>
+>(functions, 'registerUserProfile');
+
+const PENDING_EMAIL_KEY = 'goatrail_pending_email';
+
+function readAuthRoute(): 'signup' | 'login' | null {
+  if (location.pathname === '/signup') return 'signup';
+  if (location.pathname === '/login') return 'login';
+  return null;
+}
 
 export default function App() {
+  const [authRoute, setAuthRoute] = useState<'signup' | 'login' | null>(() =>
+    readAuthRoute()
+  );
   const [portal, setPortal] = useState<PortalView>('landing');
-  const [activeCaseId, setActiveCaseId] = useState<string>('CS-2026-00142');
+  const [activeCaseId, setActiveCaseId] = useState<string>('');
+  const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  const [complaints, setComplaints] = useState<ComplaintRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CASES);
-      if (saved) {
-        const parsed = JSON.parse(saved) as ComplaintRecord[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // Fallback to initial data
-    }
-    return INITIAL_COMPLAINTS;
-  });
+  const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
+  const [bankLogs, setBankLogs] = useState<BankComplianceEntry[]>([]);
+  const [institutions, setInstitutions] = useState<InstitutionUnit[]>([]);
+  const [registeredUsers, setRegisteredUsers] = useState<RegisteredUserRecord[]>([]);
 
-  const [bankLogs, setBankLogs] = useState<BankComplianceEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_LOGS);
-      if (saved) {
-        const parsed = JSON.parse(saved) as BankComplianceEntry[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // Fallback to initial data
+  const navigateAuth = (mode: 'signup' | 'login' | null) => {
+    const nextPath = mode === 'signup' ? '/signup' : mode === 'login' ? '/login' : '/';
+    if (location.pathname !== nextPath) {
+      history.pushState(null, '', nextPath);
     }
-    return INITIAL_BANK_LOGS;
-  });
+    setAuthRoute(mode);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const onPop = () => setAuthRoute(readAuthRoute());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -82,21 +132,163 @@ export default function App() {
   >(null);
   const [showRequestHistory, setShowRequestHistory] = useState(false);
 
+  // Purge any legacy browser-persisted case records so case data is never stored in localStorage.
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_CASES, JSON.stringify(complaints));
+      localStorage.removeItem('cybershield_goa_cases_v1');
+      localStorage.removeItem('cybershield_goa_logs_v1');
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage access errors
     }
-  }, [complaints]);
+  }, []);
+
+  // Complete OAuth redirect sign-in if popup fell back to redirect
+  useEffect(() => {
+    void getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          setAuthRoute(null);
+          if (location.pathname === '/signup' || location.pathname === '/login') {
+            history.replaceState(null, '', '/');
+          }
+          setSyncError(null);
+        }
+      })
+      .catch(() => null);
+  }, []);
+
+  // Firebase Auth state & email-link callback completion on /
+  useEffect(() => {
+    let active = true;
+    const unsub = onIdTokenChanged(auth, async (current) => {
+      if (!active) return;
+      setUser(current);
+      if (!current) {
+        setEmailVerified(false);
+        setAuthReady(true);
+        setComplaints([]);
+        setBankLogs([]);
+        setInstitutions([]);
+        setRegisteredUsers([]);
+        return;
+      }
+      let tokenVerified = Boolean(current.emailVerified);
+      try {
+        const res = await current.getIdTokenResult();
+        tokenVerified = Boolean(current.emailVerified && res.claims?.email_verified);
+      } catch {
+        // Fallback to current.emailVerified
+      }
+      if (!active) return;
+      setEmailVerified(tokenVerified);
+      setAuthReady(true);
+      if (tokenVerified && current.email) {
+        void callRegisterUserProfile({
+          displayName: current.displayName || undefined,
+          email: current.email,
+          photoURL: current.photoURL || undefined,
+          provider: current.providerData[0]?.providerId || 'password',
+        }).catch(() => null);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
+    if (!isSignInWithEmailLink(auth, location.href)) return;
+    let savedEmail = '';
     try {
-      localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(bankLogs));
+      savedEmail = sessionStorage.getItem(PENDING_EMAIL_KEY) || '';
     } catch {
-      // Ignore storage quota errors
+      savedEmail = '';
     }
-  }, [bankLogs]);
+    if (!savedEmail) {
+      setShowLoginModal(true);
+      return;
+    }
+    signInWithEmailLink(auth, savedEmail, location.href)
+      .then(() => {
+        try {
+          sessionStorage.removeItem(PENDING_EMAIL_KEY);
+        } catch {
+          // ignore
+        }
+        history.replaceState(null, '', '/');
+        setSyncError(null);
+      })
+      .catch(() => {
+        setShowLoginModal(true);
+      });
+  }, []);
+
+  // Real-time Firestore listeners (live updates across all 4 portals)
+  useEffect(() => {
+    if (!user || !emailVerified) return;
+    setSyncError(null);
+
+    void callPortalAction({ action: 'ensureInstitutions' }).catch(() => {
+      // Non-fatal if already initialized
+    });
+
+    const unsubComplaints = onSnapshot(
+      query(collection(db, 'portalComplaints'), orderBy('createdAtMs', 'desc')),
+      (snap) => {
+        const docs = snap.docs.map((d) => d.data() as ComplaintRecord);
+        setComplaints(docs);
+        setActiveCaseId((prev) =>
+          docs.some((c) => c.id === prev) ? prev : docs[0]?.id || ''
+        );
+      },
+      (err) => {
+        setSyncError(`Firestore sync error: ${err.message}`);
+      }
+    );
+
+    const unsubLogs = onSnapshot(
+      query(collection(db, 'portalBankLogs'), orderBy('createdAtMs', 'desc')),
+      (snap) => {
+        setBankLogs(snap.docs.map((d) => d.data() as BankComplianceEntry));
+      },
+      (err) => {
+        setSyncError(`Audit log sync error: ${err.message}`);
+      }
+    );
+
+    const unsubInst = onSnapshot(
+      collection(db, 'portalInstitutions'),
+      (snap) => {
+        setInstitutions(snap.docs.map((d) => d.data() as InstitutionUnit));
+      }
+    );
+
+    const unsubUsers = onSnapshot(
+      query(collection(db, 'users'), orderBy('lastLoginAtMs', 'desc')),
+      (snap) => {
+        setRegisteredUsers(snap.docs.map((d) => d.data() as RegisteredUserRecord));
+      }
+    );
+
+    return () => {
+      unsubComplaints();
+      unsubLogs();
+      unsubInst();
+      unsubUsers();
+    };
+  }, [user?.uid, emailVerified]);
+
+  const requireSignedIn = (): boolean => {
+    if (emailVerified) return true;
+    setShowLoginModal(true);
+    return false;
+  };
+
+  const openReport = () => {
+    if (!requireSignedIn()) return;
+    setShowReportModal(true);
+  };
 
   const handleNavigatePortal = (nextPortal: PortalView, caseId?: string) => {
     if (caseId) {
@@ -106,110 +298,63 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleAddEvidence = (caseId: string, evidence: EvidenceItem) => {
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== caseId) return c;
-        return {
-          ...c,
-          lastUpdated: '11 December 2026',
-          evidence: [evidence, ...c.evidence],
-          updates: [
-            {
-              id: `upd-${Date.now()}`,
-              title: 'Evidence Sealed (SHA-256)',
-              timestamp: currentISTTimestamp(),
-              message: `Uploaded ${evidence.fileName} (${evidence.category}) with digest ${evidence.sha256}.`,
-              isNew: true,
-            },
-            ...c.updates,
-          ],
-        };
-      })
-    );
+  const handleAddEvidence = async (
+    caseId: string,
+    evidence: EvidenceItem,
+    fileBase64?: string
+  ) => {
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'addEvidence', caseId, evidence, fileBase64 });
   };
 
-  const handleMarkUpdatesRead = (caseId: string) => {
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== caseId) return c;
-        return {
-          ...c,
-          updates: c.updates.map((u) => ({ ...u, isNew: false })),
-        };
-      })
-    );
-  };
-
-  const handleSubmitAdditionalInfo = (caseId: string, note: string) => {
-    const ts = currentISTTimestamp();
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== caseId) return c;
-        return {
-          ...c,
-          lastUpdated: '11 December 2026',
-          updates: [
-            {
-              id: `upd-${Date.now()}`,
-              title: 'Supplementary Statement Logged',
-              timestamp: ts,
-              message: note,
-              isNew: true,
-            },
-            ...c.updates,
-          ],
-        };
-      })
-    );
-  };
-
-  const handleAcknowledgeRequest = (caseId: string) => {
-    const ts = currentISTTimestamp();
-    let targetAccount = '';
-    let reqId = '';
-
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== caseId) return c;
-        targetAccount = `${c.bankShort} ${c.maskedAccount}`;
-        reqId = c.bankRequestId;
-        return {
-          ...c,
-          acknowledged: true,
-          freezeStatus:
-            c.freezeStatus === 'Pending Ack'
-              ? 'Acknowledged — Under Review'
-              : c.freezeStatus,
-          updates: [
-            {
-              id: `upd-${Date.now()}`,
-              title: 'Bank Request Acknowledged',
-              timestamp: ts,
-              message: `${c.bankName} nodal desk acknowledged directive ${c.bankRequestId} for account ${c.maskedAccount}.`,
-              isNew: true,
-            },
-            ...c.updates,
-          ],
-        };
-      })
-    );
-
-    if (targetAccount) {
-      setBankLogs((prev) => [
-        {
-          id: `log-${Date.now()}`,
-          caseId,
-          bankAccount: targetAccount,
-          timestamp: ts,
-          summary: `Nodal officer acknowledged police directive ${reqId} and initiated core banking hold verification.`,
-        },
-        ...prev,
-      ]);
+  const handleQueryRag = async (
+    question: string,
+    caseId?: string
+  ): Promise<RagQueryResult> => {
+    if (!requireSignedIn()) {
+      throw new Error('Sign in with Firebase Auth first.');
     }
+    const res = await callQueryRag({ question, caseId });
+    return res.data;
   };
 
-  const handleSubmitBankResponse = (payload: {
+  const handleFetchNeo4jGraph = async (
+    caseId?: string,
+    syncFirst = false
+  ): Promise<Neo4jGraphData> => {
+    if (!requireSignedIn()) {
+      throw new Error('Sign in with Firebase Auth first.');
+    }
+    const res = await callGetNeo4jGraph({ caseId, syncFirst });
+    return res.data;
+  };
+
+  const handleRunCampaignLinker = async (
+    withAiBrief = true
+  ): Promise<CampaignLinkerResponse> => {
+    if (!requireSignedIn()) {
+      throw new Error('Sign in with Firebase Auth first.');
+    }
+    const res = await callLinkFraudCampaigns({ syncFirst: true, withAiBrief });
+    return res.data;
+  };
+
+  const handleMarkUpdatesRead = async (caseId: string) => {
+    if (!user?.emailVerified) return;
+    await callPortalAction({ action: 'markUpdatesRead', caseId });
+  };
+
+  const handleSubmitAdditionalInfo = async (caseId: string, note: string) => {
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'addInfo', caseId, note });
+  };
+
+  const handleAcknowledgeRequest = async (caseId: string) => {
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'acknowledgeRequest', caseId });
+  };
+
+  const handleSubmitBankResponse = async (payload: {
     caseId: string;
     freezeOption: string;
     frozenAmount: number;
@@ -217,102 +362,11 @@ export default function App() {
     attachmentName?: string;
     attachmentHash?: string;
   }) => {
-    const ts = currentISTTimestamp();
-    const isRecovered = payload.freezeOption === 'Recovery Released';
-    const isFull = payload.freezeOption === 'Full Fund Freeze Recorded';
-    const isNoBalance = payload.freezeOption === 'No Balance Available';
-
-    const mappedFreezeStatus: BankFreezeStatusLabel = isRecovered
-      ? 'Recovery Released'
-      : isFull
-        ? 'Full Fund Freeze Recorded'
-        : isNoBalance
-          ? 'No Balance Available'
-          : payload.freezeOption === 'Acknowledged — Under Review'
-            ? 'Acknowledged — Under Review'
-            : 'Partial Hold Recorded';
-
-    let logAccount = '';
-    let stationName = '';
-
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== payload.caseId) return c;
-        logAccount = `${c.bankShort} ${c.maskedAccount}`;
-        stationName = c.assignedStation;
-
-        const nextRecovered = isRecovered
-          ? payload.frozenAmount
-          : c.recoveredAmount;
-        const nextStatusLabel = isRecovered
-          ? 'Partially Recovered'
-          : 'Bank Coordination';
-
-        const updatedTimeline = c.timeline.map((step) => {
-          if (step.stepNumber <= 3) return { ...step, state: 'Completed' as const };
-          if (step.stepNumber === 4) {
-            return {
-              ...step,
-              description: `${c.bankName} nodal desk recorded ${formatINR(payload.frozenAmount)} (${payload.lienReference}) on ${c.maskedAccount}.`,
-              state: isRecovered
-                ? ('Completed' as const)
-                : ('In Progress' as const),
-            };
-          }
-          return {
-            ...step,
-            description: isRecovered
-              ? `${formatINR(nextRecovered)} recovery release confirmed against legal authorization.`
-              : step.description,
-            state: isRecovered
-              ? ('Completed' as const)
-              : ('Awaiting Response' as const),
-          };
-        });
-
-        return {
-          ...c,
-          acknowledged: true,
-          frozenAmount: payload.frozenAmount,
-          recoveredAmount: nextRecovered,
-          lienReference: payload.lienReference,
-          freezeFormOption: payload.freezeOption,
-          freezeStatus: mappedFreezeStatus,
-          statusLabel: nextStatusLabel,
-          statusPrimaryBadge: isRecovered || payload.frozenAmount > 0,
-          lastUpdated: '11 December 2026',
-          timeline: updatedTimeline,
-          updates: [
-            {
-              id: `upd-${Date.now()}`,
-              title: isRecovered
-                ? 'Fund Recovery Released'
-                : 'Bank Coordination Update',
-              timestamp: ts,
-              message: `${c.bankName} recorded ${payload.freezeOption} (${formatINR(payload.frozenAmount)}, ${payload.lienReference}) on ${c.maskedAccount}.`,
-              isNew: true,
-            },
-            ...c.updates,
-          ],
-        };
-      })
-    );
-
-    setBankLogs((prev) => [
-      {
-        id: `log-${Date.now()}`,
-        caseId: payload.caseId,
-        bankAccount: logAccount || 'Bank Desk',
-        timestamp: ts,
-        summary: `Recorded ${payload.freezeOption} of ${formatINR(payload.frozenAmount)} (${payload.lienReference}) for ${stationName}.`,
-        attachmentName: payload.attachmentName,
-        attachmentHash: payload.attachmentHash,
-      },
-      ...prev,
-    ]);
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'submitBankResponse', ...payload });
   };
 
-  const handleSubmitNewReport = (payload: {
+  const handleSubmitNewReport = async (payload: {
     victimName: string;
     location: string;
     phone: string;
@@ -322,256 +376,221 @@ export default function App() {
     utrReference: string;
     reportedAmount: number;
     description: string;
+    suspectIdentifier?: string;
   }) => {
-    const nextNum = 143 + Math.max(0, complaints.length - 4);
-    const caseId = `CS-2026-00${nextNum}`;
-    const reqId = `REQ-BNK-00${nextNum}`;
-    const bankShort = payload.bankName.split(' ')[0];
-    const stationPrefix = payload.location.split(',')[0];
-    const ts = currentISTTimestamp();
-
-    const newCase: ComplaintRecord = {
-      id: caseId,
-      victimName: payload.victimName,
-      location: payload.location,
-      maskedPhone: payload.phone,
-      fraudType: payload.fraudType,
-      title: payload.description,
-      assignedStation: `${stationPrefix} Cyber Crime Police Station`,
-      stationShort: `${stationPrefix} Cyber Cell · High`,
-      investigatorName: `Duty Officer · ${stationPrefix} Cell`,
-      priority: 'High',
-      bankName: payload.bankName,
-      bankShort,
-      maskedAccount: payload.maskedAccount,
-      utrReference: `${payload.utrReference} · 11 Dec 2026`,
-      inboundChannel: `${payload.utrReference} · UPI`,
-      suspectIdentifier: `susp***@upi · ${bankShort} ${payload.maskedAccount}`,
-      outboundHop: 'Pending trace analysis',
-      reportedAmount: payload.reportedAmount,
-      frozenAmount: 0,
-      recoveredAmount: 0,
-      statusLabel: 'Under Investigation',
-      statusPrimaryBadge: true,
-      lastUpdated: '11 December 2026',
-      bankRequestId: reqId,
-      bankRequestTimestamp: `11 Dec 2026 · ${ts.split('·')[1]?.trim() ?? '10:30 IST'}`,
-      freezeStatus: 'Pending Ack',
-      freezeFormOption: 'Acknowledged — Under Review',
-      lienReference: `LIEN-${bankShort.toUpperCase()}-${nextNum}01`,
-      acknowledged: false,
-      timeline: [
-        {
-          stepNumber: 1,
-          title: '1. Complaint Submitted',
-          description: `Digital intake logged with ${formatINR(payload.reportedAmount)} reported loss.`,
-          state: 'Completed',
-        },
-        {
-          stepNumber: 2,
-          title: '2. Initial Review',
-          description: `Automated triage routed complaint to ${stationPrefix} Cyber Cell.`,
-          state: 'Completed',
-        },
-        {
-          stepNumber: 3,
-          title: '3. Investigator Assigned',
-          description: `Assigned to ${stationPrefix} Cyber Crime Police Station for bank freeze dispatch.`,
-          state: 'In Progress',
-        },
-        {
-          stepNumber: 4,
-          title: '4. Bank Coordination',
-          description: `Directive ${reqId} queued for ${payload.bankName} nodal desk (${payload.maskedAccount}).`,
-          state: 'Awaiting Response',
-        },
-        {
-          stepNumber: 5,
-          title: '5. Fund Recovery',
-          description: 'Awaiting bank hold confirmation and legal clearance.',
-          state: 'Awaiting Response',
-        },
-      ],
-      evidence: [],
-      updates: [
-        {
-          id: `upd-${Date.now()}`,
-          title: 'Complaint Logged & Queued',
-          timestamp: ts,
-          message: `Registered ${caseId} for ${formatINR(payload.reportedAmount)} and generated bank coordination request ${reqId}.`,
-          isNew: true,
-        },
-      ],
-    };
-
-    setComplaints((prev) => [newCase, ...prev]);
-    setActiveCaseId(caseId);
+    if (!requireSignedIn()) return;
+    const created = (
+      await callPortalAction({
+        action: 'submitReport',
+        victimName: payload.victimName,
+        location: payload.location,
+        maskedPhone: payload.phone,
+        fraudType: payload.fraudType,
+        title: payload.description,
+        bankName: payload.bankName,
+        utrReference: payload.utrReference,
+        suspectIdentifier:
+          payload.suspectIdentifier ||
+          payload.description.match(/[\w.-]+@[\w.-]+|\b[6-9]\d{9}\b/)?.[0] ||
+          `${payload.bankName.split(' ')[0].toLowerCase()} · ${payload.maskedAccount}`,
+        reportedAmount: payload.reportedAmount,
+      })
+    ).data as ComplaintRecord;
+    if (created?.id) {
+      setActiveCaseId(created.id);
+    }
     setPortal('victim');
   };
 
-  const handleUpdatePriority = (
+  const handleUpdatePriority = async (
     caseId: string,
     priority: 'High' | 'Medium' | 'Standard'
   ) => {
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== caseId) return c;
-        const baseStation = c.stationShort.split('·')[0].trim();
-        return {
-          ...c,
-          priority,
-          stationShort:
-            priority === 'High' ? `${baseStation} · High` : baseStation,
-        };
-      })
-    );
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'updatePriority', caseId, priority });
   };
 
-  const handleDispatchBankDirective = (caseId: string, note: string) => {
-    const ts = currentISTTimestamp();
-    let targetAccount = '';
-    setComplaints((prev) =>
-      prev.map((c) => {
-        if (c.id !== caseId) return c;
-        targetAccount = `${c.bankShort} ${c.maskedAccount}`;
-        return {
-          ...c,
-          updates: [
-            {
-              id: `upd-${Date.now()}`,
-              title: 'Police Directive Dispatched',
-              timestamp: ts,
-              message: note,
-              isNew: true,
-            },
-            ...c.updates,
-          ],
-        };
-      })
-    );
-    setBankLogs((prev) => [
-      {
-        id: `log-${Date.now()}`,
-        caseId,
-        bankAccount: targetAccount || 'Bank Nodal Desk',
-        timestamp: ts,
-        summary: `Investigator escalation: ${note}`,
-      },
-      ...prev,
-    ]);
+  const handleDispatchBankDirective = async (caseId: string, note: string) => {
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'dispatchDirective', caseId, note });
   };
 
-  const handleResetDemo = () => {
-    setComplaints(INITIAL_COMPLAINTS);
-    setBankLogs(INITIAL_BANK_LOGS);
-    setActiveCaseId('CS-2026-00142');
+  const handleToggleInstitution = async (id: string) => {
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'toggleInstitution', id });
+  };
+
+  const handleAnalyzeWithGroq = async (narrative: string, caseId?: string) => {
+    if (!requireSignedIn()) {
+      throw new Error('Sign in with Firebase Auth first.');
+    }
+    const res = await callGroqAnalyze({ narrative, caseId });
+    return res.data;
   };
 
   const activeComplaint =
     complaints.find((c) => c.id === activeCaseId) ?? complaints[0];
 
+  if (authRoute) {
+    return (
+      <ThemeProvider>
+        <MotionConfig reducedMotion="user">
+          <AuthView
+            initialMode={authRoute}
+            currentUser={user}
+            onSwitchMode={(m) => navigateAuth(m)}
+            onSuccessRedirect={() => {
+              setEmailVerified(Boolean(auth.currentUser?.emailVerified));
+              navigateAuth(null);
+            }}
+            onSignOut={() => signOut(auth)}
+          />
+        </MotionConfig>
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider>
       <MotionConfig reducedMotion="user">
-      <TopTaskBar
-        activePortal={portal}
-        activeComplaint={activeComplaint}
-        onNavigatePortal={(p) => handleNavigatePortal(p)}
-        onOpenLogin={() => setShowLoginModal(true)}
-        onOpenReportModal={() => setShowReportModal(true)}
-      />
+        <TopTaskBar
+          activePortal={portal}
+          activeComplaint={activeComplaint}
+          onNavigatePortal={(p) => handleNavigatePortal(p)}
+          onOpenLogin={() => setShowLoginModal(true)}
+          onOpenReportModal={openReport}
+        />
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={portal}
-          variants={VIEW_TRANSITION}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          className="min-h-screen pb-14 lg:pb-0"
-        >
-          {portal === 'landing' && (
-            <LandingView
-              complaints={complaints}
-              onNavigatePortal={handleNavigatePortal}
-              onOpenLogin={() => setShowLoginModal(true)}
-              onOpenReportModal={() => setShowReportModal(true)}
-            />
-          )}
+        {authReady && !emailVerified && (
+          <div className="bg-dark-surface-container-high border-b border-dark-outline-variant px-4 py-2 text-center text-sm flex flex-wrap items-center justify-center gap-3">
+            <span className="text-dark-on-surface-variant">
+              Sign in with Google or email to file complaints, seal evidence, and track case progress.
+            </span>
+            <button
+              type="button"
+              onClick={() => navigateAuth('signup')}
+              className="px-3 py-1 rounded bg-dark-primary text-dark-on-primary font-label text-label-sm cursor-pointer"
+            >
+              Sign Up
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateAuth('login')}
+              className="px-3 py-1 rounded border border-dark-outline-variant text-dark-on-surface font-label text-label-sm cursor-pointer"
+            >
+              Sign In
+            </button>
+          </div>
+        )}
 
-          {portal !== 'landing' && (
-            <Suspense fallback={null}>
-              {portal === 'victim' && (
-                <VictimPortalView
-                  complaints={complaints}
-                  activeCaseId={activeCaseId}
-                  onSelectCase={setActiveCaseId}
-                  onNavigatePortal={(p) => handleNavigatePortal(p)}
-                  onOpenAdditionalInfo={(id) => setAdditionalInfoCaseId(id)}
-                  onAddEvidence={handleAddEvidence}
-                  onMarkUpdatesRead={handleMarkUpdatesRead}
-                />
-              )}
+        {emailVerified && syncError && (
+          <div
+            role="alert"
+            className="bg-red-950/80 border-b border-red-500/40 px-4 py-2 text-center text-sm text-red-100"
+          >
+            {syncError}
+          </div>
+        )}
 
-              {portal === 'investigator' && (
-                <InvestigatorPortalView
-                  complaints={complaints}
-                  onNavigatePortal={handleNavigatePortal}
-                  onUpdatePriority={handleUpdatePriority}
-                  onDispatchBankDirective={handleDispatchBankDirective}
-                />
-              )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={portal}
+            variants={VIEW_TRANSITION}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="min-h-screen pb-14 lg:pb-0"
+          >
+            {portal === 'landing' && (
+              <LandingView
+                complaints={complaints}
+                onNavigatePortal={handleNavigatePortal}
+                onOpenLogin={() => setShowLoginModal(true)}
+                onOpenReportModal={openReport}
+              />
+            )}
 
-              {portal === 'bank' && (
-                <BankOfficerPortalView
-                  complaints={complaints}
-                  bankLogs={bankLogs}
-                  onNavigatePortal={(p) => handleNavigatePortal(p)}
-                  onOpenRequestHistory={() => setShowRequestHistory(true)}
-                  onAcknowledgeRequest={handleAcknowledgeRequest}
-                  onSubmitBankResponse={handleSubmitBankResponse}
-                />
-              )}
+            {portal !== 'landing' && (
+              <Suspense fallback={null}>
+                {portal === 'victim' && (
+                  <VictimPortalView
+                    complaints={complaints}
+                    activeCaseId={activeCaseId}
+                    onSelectCase={setActiveCaseId}
+                    onNavigatePortal={(p) => handleNavigatePortal(p)}
+                    onOpenAdditionalInfo={(id) => setAdditionalInfoCaseId(id)}
+                    onAddEvidence={handleAddEvidence}
+                    onMarkUpdatesRead={handleMarkUpdatesRead}
+                    onOpenReportModal={openReport}
+                    onQueryRag={handleQueryRag}
+                  />
+                )}
 
-              {portal === 'admin' && (
-                <AdminPortalView
-                  complaints={complaints}
-                  bankLogs={bankLogs}
-                  onNavigatePortal={handleNavigatePortal}
-                  onResetDemo={handleResetDemo}
-                />
-              )}
-            </Suspense>
-          )}
-        </motion.div>
-      </AnimatePresence>
+                {portal === 'investigator' && (
+                  <InvestigatorPortalView
+                    complaints={complaints}
+                    onNavigatePortal={handleNavigatePortal}
+                    onUpdatePriority={handleUpdatePriority}
+                    onDispatchBankDirective={handleDispatchBankDirective}
+                    onAnalyzeWithGroq={handleAnalyzeWithGroq}
+                    onQueryRag={handleQueryRag}
+                    onFetchNeo4jGraph={handleFetchNeo4jGraph}
+                    onRunCampaignLinker={handleRunCampaignLinker}
+                  />
+                )}
 
-      <MobilePortalBar
-        activePortal={portal}
-        onNavigatePortal={(p) => handleNavigatePortal(p)}
-      />
+                {portal === 'bank' && (
+                  <BankOfficerPortalView
+                    complaints={complaints}
+                    bankLogs={bankLogs}
+                    onNavigatePortal={(p) => handleNavigatePortal(p)}
+                    onOpenRequestHistory={() => setShowRequestHistory(true)}
+                    onAcknowledgeRequest={handleAcknowledgeRequest}
+                    onSubmitBankResponse={handleSubmitBankResponse}
+                  />
+                )}
 
-      <AnimatePresence>
+                {portal === 'admin' && (
+                  <AdminPortalView
+                    complaints={complaints}
+                    bankLogs={bankLogs}
+                    institutions={institutions}
+                    registeredUsers={registeredUsers}
+                    onToggleInstitution={handleToggleInstitution}
+                    onNavigatePortal={handleNavigatePortal}
+                  />
+                )}
+              </Suspense>
+            )}
+          </motion.div>
+        </AnimatePresence>
+
+        <MobilePortalBar
+          activePortal={portal}
+          onNavigatePortal={(p) => handleNavigatePortal(p)}
+        />
+
         {showLoginModal && (
           <PortalLoginModal
-            key="login-modal"
             currentPortal={portal}
+            userEmail={user?.emailVerified ? user.email || '' : ''}
+            onSignOut={() => signOut(auth)}
             onSelectPortal={(p) => handleNavigatePortal(p)}
+            onNavigateAuth={(m) => navigateAuth(m)}
             onClose={() => setShowLoginModal(false)}
           />
         )}
 
         {showReportModal && (
           <ReportFraudModal
-            key="report-modal"
             onSubmitReport={handleSubmitNewReport}
+            onExtractWithGroq={(narrative) => handleAnalyzeWithGroq(narrative)}
             onClose={() => setShowReportModal(false)}
           />
         )}
 
         {additionalInfoCaseId && (
           <AdditionalInfoModal
-            key="additional-info-modal"
             caseId={additionalInfoCaseId}
             onSubmitInfo={handleSubmitAdditionalInfo}
             onClose={() => setAdditionalInfoCaseId(null)}
@@ -580,12 +599,10 @@ export default function App() {
 
         {showRequestHistory && (
           <RequestHistoryModal
-            key="request-history-modal"
             bankLogs={bankLogs}
             onClose={() => setShowRequestHistory(false)}
           />
         )}
-      </AnimatePresence>
       </MotionConfig>
     </ThemeProvider>
   );

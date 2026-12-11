@@ -1,7 +1,15 @@
-import { motion } from 'motion/react';
+import {
+  sendSignInLinkToEmail,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
+import {
+  auth,
+  fetchLatestEmulatorLink,
+  signInWithGoogleSmart,
+  useEmulators,
+} from '../firebaseClient';
 import { BankComplianceEntry, PortalView } from '../types/cybershield';
-import { EASE_EXIT, EASE_SETTLE } from '../utils/motion';
 
 function useEscapeClose(onClose: () => void) {
   useEffect(() => {
@@ -13,172 +21,323 @@ function useEscapeClose(onClose: () => void) {
   }, [onClose]);
 }
 
-const BACKDROP_ANIM = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1, transition: { duration: 0.18, ease: EASE_SETTLE } },
-  exit: { opacity: 0, transition: { duration: 0.14, ease: EASE_EXIT } },
-};
-
-const PANEL_ANIM = {
-  initial: { opacity: 0, scale: 0.97, y: 8 },
-  animate: {
-    opacity: 1,
-    scale: 1,
-    y: 0,
-    transition: { duration: 0.22, ease: EASE_SETTLE },
-  },
-  exit: {
-    opacity: 0,
-    scale: 0.98,
-    y: 4,
-    transition: { duration: 0.14, ease: EASE_EXIT },
-  },
-};
+function ModalCloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
+      aria-label="Close modal"
+      className="relative z-30 shrink-0 min-w-[40px] min-h-[40px] rounded bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-on-surface hover:border-dark-primary cursor-pointer"
+    >
+      <svg
+        className="w-4 h-4 pointer-events-none"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M18 6 6 18M6 6l12 12" />
+      </svg>
+    </button>
+  );
+}
 
 interface PortalLoginModalProps {
   currentPortal: PortalView;
+  userEmail?: string;
+  onSignOut?: () => void | Promise<void>;
   onSelectPortal: (portal: PortalView) => void;
+  onNavigateAuth?: (mode: 'signup' | 'login') => void;
   onClose: () => void;
 }
 
+const SEEDED_EMAILS = [
+  'victim@example.test',
+  'officer@example.test',
+  'bank@example.test',
+  'supervisor@example.test',
+];
+
 export function PortalLoginModal({
-  currentPortal,
-  onSelectPortal,
+  userEmail,
+  onSignOut,
+  onNavigateAuth,
   onClose,
 }: PortalLoginModalProps) {
-  const roles: Array<{
-    id: PortalView;
-    title: string;
-    subtitle: string;
-    persona: string;
-    icon: string;
-  }> = [
-    {
-      id: 'victim',
-      title: 'Victim Portal',
-      subtitle: 'Track complaints, seal SHA-256 evidence, view updates',
-      persona: 'Citizen Workspace · Aarav Naik',
-      icon: 'person_shield',
-    },
-    {
-      id: 'investigator',
-      title: 'Police Investigator Portal',
-      subtitle: 'Triage cases, detect fraud networks, issue bank holds',
-      persona: 'Panaji Cyber Cell · Insp. R. Kulkarni',
-      icon: 'policy',
-    },
-    {
-      id: 'bank',
-      title: 'Bank Officer Portal',
-      subtitle: 'Acknowledge directives, update freeze status, upload liens',
-      persona: 'Nodal Desk · S. Deshmukh',
-      icon: 'account_balance',
-    },
-    {
-      id: 'admin',
-      title: 'Super Administrator Portal',
-      subtitle: 'Governance oversight, station SLAs, complete audit logs',
-      persona: 'Command Oversight · Goa Region',
-      icon: 'admin_panel_settings',
-    },
-  ];
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [showLinkMode, setShowLinkMode] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authStatus, setAuthStatus] = useState<string | null>(null);
+  const [emulatorLink, setEmulatorLink] = useState('');
+
+  const handleGoogleSignIn = async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthStatus(null);
+    try {
+      const cred = await signInWithGoogleSmart();
+      if (!cred) return; // Redirect initiated
+      setAuthStatus(`Signed in with Google as ${cred.user.email}.`);
+      onClose();
+    } catch (err) {
+      setAuthStatus(
+        err instanceof Error ? err.message : 'Google sign-in failed.'
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = authEmail.trim();
+    if (!target || !authPassword || authBusy) return;
+    setAuthBusy(true);
+    setAuthStatus(null);
+    try {
+      await signInWithEmailAndPassword(auth, target, authPassword);
+      onClose();
+    } catch (err) {
+      setAuthStatus(
+        err instanceof Error ? err.message : 'Email or password is incorrect.'
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSendLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = authEmail.trim();
+    if (!target || authBusy) return;
+    setAuthBusy(true);
+    setAuthStatus(null);
+    setEmulatorLink('');
+    try {
+      try {
+        sessionStorage.setItem('goatrail_pending_email', target);
+      } catch {
+        // ignore
+      }
+      await sendSignInLinkToEmail(auth, target, {
+        url: location.origin + '/',
+        handleCodeInApp: true,
+      });
+      if (useEmulators) {
+        const link = await fetchLatestEmulatorLink(target);
+        setEmulatorLink(link);
+        setAuthStatus(
+          link
+            ? 'Sign-in link ready below.'
+            : 'Check the Firebase emulator terminal for the sign-in link.'
+        );
+      } else {
+        setAuthStatus('Check your inbox for the sign-in link.');
+      }
+    } catch (err) {
+      setAuthStatus(
+        err instanceof Error ? err.message : 'Could not send sign-in link.'
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   useEscapeClose(onClose);
 
   return (
-    <motion.div
+    <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="portal-login-title"
-      variants={BACKDROP_ANIM}
-      initial="initial"
-      animate="animate"
-      exit="exit"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
+      className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
     >
-      <motion.div
-        variants={PANEL_ANIM}
-        className="w-full max-w-2xl rounded-t-2xl sm:rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-4 sm:p-gutter-lg flex flex-col gap-gutter-lg max-h-[90vh] overflow-y-auto"
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-t-2xl sm:rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-5 sm:p-gutter-lg flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto shadow-2xl"
       >
         <header className="flex items-start justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-md">
-          <div className="flex flex-col gap-gutter-xs">
+          <div className="flex flex-col gap-1">
             <h2
               id="portal-login-title"
-              className="font-headline text-headline-md text-dark-on-surface"
+              className="font-headline text-headline-sm sm:text-headline-md text-dark-on-surface"
             >
-              Switch Portal Workspace
+              {userEmail ? 'Signed In Account' : 'Sign In to GoaTrail'}
             </h2>
+            <p className="font-body text-xs text-dark-on-surface-variant">
+              Use your Google account or verified email to sync complaints and evidence.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-on-surface hover:border-dark-primary cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-md">
-              close
-            </span>
-          </button>
+          <ModalCloseButton onClose={onClose} />
         </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-          {roles.map((role) => {
-            const isCurrent = currentPortal === role.id;
-            return (
-              <button
-                key={role.id}
-                type="button"
-                onClick={() => {
-                  onSelectPortal(role.id);
-                  onClose();
-                }}
-                className={`cs-interactive-card text-left rounded-md p-gutter-md border flex flex-col justify-between gap-gutter-md cursor-pointer ${
-                  isCurrent
-                    ? 'bg-dark-surface-container-high border-dark-primary'
-                    : 'bg-dark-surface-container border-dark-outline-variant hover:border-dark-primary'
-                }`}
-              >
-                <div className="flex flex-col gap-gutter-xs">
-                  <div className="flex items-center justify-between gap-gutter-sm">
-                    <span className="font-title text-title-md text-dark-on-surface">
-                      {role.title}
-                    </span>
-                    <span
-                      className="material-symbols-outlined text-dark-on-surface-variant shrink-0"
-                      aria-hidden="true"
-                    >
-                      {role.icon}
-                    </span>
-                  </div>
-                  <span className="font-body text-body-md text-dark-on-surface-variant">
-                    {role.subtitle}
-                  </span>
-                </div>
-                <span className="font-label text-label-sm text-dark-on-surface-variant pt-gutter-sm border-t border-dark-outline-variant">
-                  {role.persona}
+        {userEmail ? (
+          <div className="rounded-md bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col">
+                <span className="text-xs text-dark-on-surface-variant">
+                  Active session
                 </span>
-              </button>
-            );
-          })}
-        </div>
+                <span className="font-mono text-sm text-dark-primary">
+                  {userEmail}
+                </span>
+              </div>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onSignOut();
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded border border-dark-outline-variant text-xs font-label text-dark-on-surface hover:border-dark-primary cursor-pointer"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-dark-on-surface-variant">
+              Use the top navigation tabs to switch between Home, Victim, Investigator, Bank, and Admin views.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={handleGoogleSignIn}
+              className="w-full px-4 py-2.5 min-h-[44px] rounded-md border border-[#dadce0] bg-white hover:bg-[#f8f9fa] text-[#1f1f1f] text-sm font-medium shadow-sm flex items-center justify-center gap-3 cursor-pointer transition-colors disabled:opacity-60"
+            >
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+              </svg>
+              <span>Continue with Google</span>
+            </button>
 
-        <footer className="flex items-center justify-between gap-gutter-md pt-gutter-sm border-t border-dark-outline-variant">
-          <button
-            type="button"
-            onClick={() => {
-              onSelectPortal('landing');
-              onClose();
-            }}
-            className="min-h-[44px] sm:min-h-0 font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface cursor-pointer"
-          >
-            ← Return to Public Landing
-          </button>
-        </footer>
-      </motion.div>
-    </motion.div>
+            <div className="flex items-center gap-2 text-xs text-dark-on-surface-variant">
+              <div className="h-px flex-1 bg-dark-outline-variant" />
+              <span>OR USE EMAIL</span>
+              <div className="h-px flex-1 bg-dark-outline-variant" />
+            </div>
+
+            {!showLinkMode ? (
+              <form onSubmit={handlePasswordSignIn} className="flex flex-col gap-2.5">
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="Email address"
+                  className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-3 py-2.5 text-sm text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-3 py-2.5 text-sm text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full px-4 py-2.5 rounded bg-dark-primary text-dark-on-primary font-label text-label-md disabled:opacity-50 cursor-pointer"
+                >
+                  {authBusy ? 'Signing In…' : 'Sign In with Email & Password'}
+                </button>
+                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowLinkMode(true)}
+                    className="text-dark-on-surface-variant hover:text-dark-on-surface underline cursor-pointer"
+                  >
+                    Use passwordless email link
+                  </button>
+                  {onNavigateAuth && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigateAuth('signup');
+                        onClose();
+                      }}
+                      className="text-dark-primary font-medium hover:underline cursor-pointer"
+                    >
+                      Create an account →
+                    </button>
+                  )}
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleSendLink} className="flex flex-col gap-2.5">
+                {useEmulators && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {SEEDED_EMAILS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => setAuthEmail(em)}
+                        className="px-2 py-0.5 rounded border border-dark-outline-variant text-xs font-mono text-dark-on-surface-variant hover:text-dark-on-surface cursor-pointer"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="Enter email for instant sign-in link"
+                  className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-3 py-2.5 text-sm text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full px-4 py-2.5 rounded bg-dark-primary text-dark-on-primary font-label text-label-md disabled:opacity-50 cursor-pointer"
+                >
+                  {authBusy ? 'Sending…' : 'Send Sign-In Link'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLinkMode(false)}
+                  className="text-xs text-dark-on-surface-variant hover:text-dark-on-surface underline self-start cursor-pointer"
+                >
+                  ← Back to Email & Password
+                </button>
+              </form>
+            )}
+
+            {authStatus && (
+              <p className="text-xs font-body text-dark-on-surface-variant" role="status">
+                {authStatus}
+              </p>
+            )}
+            {emulatorLink && (
+              <a
+                href={emulatorLink}
+                className="text-xs font-mono text-dark-primary underline break-all"
+              >
+                Click to verify &amp; sign in as {authEmail}
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -193,27 +352,64 @@ interface ReportFraudModalProps {
     utrReference: string;
     reportedAmount: number;
     description: string;
-  }) => void;
+    suspectIdentifier?: string;
+  }) => void | Promise<void>;
+  onExtractWithGroq?: (narrative: string) => Promise<Record<string, unknown>>;
   onClose: () => void;
 }
 
 export function ReportFraudModal({
   onSubmitReport,
+  onExtractWithGroq,
   onClose,
 }: ReportFraudModalProps) {
   const [victimName, setVictimName] = useState('');
   const [location, setLocation] = useState('Panaji, Goa');
-  const [phone, setPhone] = useState('+91 98230-XXXXX');
+  const [phone, setPhone] = useState('');
   const [fraudType, setFraudType] = useState('UPI Fraud');
   const [bankName, setBankName] = useState('HDFC Bank');
-  const [maskedAccount, setMaskedAccount] = useState('XXXX-6192');
-  const [utrReference, setUtrReference] = useState('UTR 6349904412XX');
-  const [amountInput, setAmountInput] = useState('25000');
+  const [maskedAccount, setMaskedAccount] = useState('');
+  const [utrReference, setUtrReference] = useState('');
+  const [suspectIdentifier, setSuspectIdentifier] = useState('');
+  const [amountInput, setAmountInput] = useState('');
   const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [groqLoading, setGroqLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleGroqExtract = async () => {
+    if (!onExtractWithGroq || !description.trim() || groqLoading) return;
+    setGroqLoading(true);
+    setError(null);
+    try {
+      const res = await onExtractWithGroq(description.trim());
+      if (typeof res.fraudType === 'string' && res.fraudType) {
+        setFraudType(res.fraudType);
+      }
+      if (typeof res.bankName === 'string' && res.bankName) {
+        setBankName(res.bankName);
+      }
+      if (typeof res.utrReference === 'string' && res.utrReference) {
+        setUtrReference(res.utrReference);
+      }
+      if (typeof res.suspectIdentifier === 'string' && res.suspectIdentifier) {
+        setSuspectIdentifier(res.suspectIdentifier);
+      }
+      if (typeof res.estimatedAmountInr === 'number' && res.estimatedAmountInr > 0) {
+        setAmountInput(String(res.estimatedAmountInr));
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Groq AI extraction failed.'
+      );
+    } finally {
+      setGroqLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const numericAmount = parseInt(amountInput.replace(/[^0-9]/g, ''), 10);
     if (!victimName.trim()) {
       setError('Please enter victim name.');
@@ -223,40 +419,45 @@ export function ReportFraudModal({
       setError('Please enter a valid reported loss amount in INR.');
       return;
     }
-    onSubmitReport({
-      victimName: victimName.trim(),
-      location: location.trim() || 'Panaji, Goa',
-      phone: phone.trim() || '+91 98230-XXXXX',
-      fraudType,
-      bankName,
-      maskedAccount: maskedAccount.trim() || 'XXXX-0000',
-      utrReference: utrReference.trim() || 'UTR 6349904412XX',
-      reportedAmount: numericAmount,
-      description:
-        description.trim() ||
-        `${fraudType} — Unauthorized transfer reported via Citizen Intake`,
-    });
-    onClose();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onSubmitReport({
+        victimName: victimName.trim(),
+        location: location.trim() || 'Panaji, Goa',
+        phone: phone.trim() || 'Protected',
+        fraudType,
+        bankName,
+        maskedAccount: maskedAccount.trim() || 'XXXX-0000',
+        utrReference: utrReference.trim() || `UTR-${Date.now().toString().slice(-8)}`,
+        reportedAmount: numericAmount,
+        description:
+          description.trim() ||
+          `${fraudType} — Unauthorized transfer reported via Citizen Intake`,
+        suspectIdentifier: suspectIdentifier.trim() || undefined,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to submit complaint.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   useEscapeClose(onClose);
 
   return (
-    <motion.div
+    <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-fraud-title"
-      variants={BACKDROP_ANIM}
-      initial="initial"
-      animate="animate"
-      exit="exit"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
+      className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
     >
-      <motion.div
-        variants={PANEL_ANIM}
+      <div
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-t-2xl sm:rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-4 sm:p-gutter-lg flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto"
       >
         <header className="flex items-start justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-md">
@@ -268,20 +469,11 @@ export function ReportFraudModal({
               Report Cyber Fraud Complaint
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-on-surface hover:border-dark-primary cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-md">
-              close
-            </span>
-          </button>
+          <ModalCloseButton onClose={onClose} />
         </header>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-lg text-dark-on-surface">
                 Complainant Name
@@ -313,7 +505,7 @@ export function ReportFraudModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-lg text-dark-on-surface">
                 Fraud Category
@@ -398,16 +590,41 @@ export function ReportFraudModal({
             />
           </label>
 
+          <div className="flex flex-col gap-gutter-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-label text-label-lg text-dark-on-surface">
+                Incident Summary / SMS / Alert Text
+              </span>
+              {onExtractWithGroq && (
+                <button
+                  type="button"
+                  disabled={groqLoading || !description.trim()}
+                  onClick={handleGroqExtract}
+                  className="px-2.5 py-1 rounded bg-dark-surface-container-high border border-dark-outline-variant text-xs font-label text-dark-primary disabled:opacity-50 cursor-pointer"
+                >
+                  {groqLoading ? 'Extracting…' : 'Auto-Fill from Text'}
+                </button>
+              )}
+            </div>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Paste bank alert SMS or describe how the unauthorized debit occurred"
+              className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md text-dark-on-surface focus:border-dark-primary focus:outline-none"
+            />
+          </div>
+
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-lg text-dark-on-surface">
-              Incident Summary
+              Suspect UPI / Account / Phone (optional)
             </span>
             <input
               type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe how the unauthorized debit or collect request occurred"
-              className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md text-dark-on-surface focus:border-dark-primary focus:outline-none"
+              value={suspectIdentifier}
+              onChange={(e) => setSuspectIdentifier(e.target.value)}
+              placeholder="e.g. fraudster@okicici or 98XXXXXXXX"
+              className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface focus:border-dark-primary focus:outline-none"
             />
           </label>
 
@@ -425,20 +642,21 @@ export function ReportFraudModal({
             </button>
             <button
               type="submit"
-              className="px-gutter-lg py-gutter-sm min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container cursor-pointer"
+              disabled={submitting}
+              className="px-gutter-lg py-gutter-sm min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container disabled:opacity-50 cursor-pointer"
             >
-              Submit Complaint
+              {submitting ? 'Submitting…' : 'Submit Complaint'}
             </button>
           </div>
         </form>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }
 
 interface AdditionalInfoModalProps {
   caseId: string;
-  onSubmitInfo: (caseId: string, note: string) => void;
+  onSubmitInfo: (caseId: string, note: string) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -459,21 +677,17 @@ export function AdditionalInfoModal({
   useEscapeClose(onClose);
 
   return (
-    <motion.div
+    <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="additional-info-title"
-      variants={BACKDROP_ANIM}
-      initial="initial"
-      animate="animate"
-      exit="exit"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
+      className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
     >
-      <motion.div
-        variants={PANEL_ANIM}
+      <div
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-t-2xl sm:rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-4 sm:p-gutter-lg flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto"
       >
         <header className="flex items-start justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-md">
@@ -488,16 +702,7 @@ export function AdditionalInfoModal({
               Submit Additional Information
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-on-surface cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-md">
-              close
-            </span>
-          </button>
+          <ModalCloseButton onClose={onClose} />
         </header>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
@@ -529,8 +734,8 @@ export function AdditionalInfoModal({
             </button>
           </div>
         </form>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }
 
@@ -546,21 +751,17 @@ export function RequestHistoryModal({
   useEscapeClose(onClose);
 
   return (
-    <motion.div
+    <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="request-history-title"
-      variants={BACKDROP_ANIM}
-      initial="initial"
-      animate="animate"
-      exit="exit"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
+      className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-[2px] p-0 sm:p-gutter-md"
     >
-      <motion.div
-        variants={PANEL_ANIM}
+      <div
+        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl rounded-t-2xl sm:rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-4 sm:p-gutter-lg flex flex-col gap-gutter-md max-h-[88vh]"
       >
         <header className="flex items-start justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-md">
@@ -572,16 +773,7 @@ export function RequestHistoryModal({
               Complete Request &amp; Compliance History
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-on-surface cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-md">
-              close
-            </span>
-          </button>
+          <ModalCloseButton onClose={onClose} />
         </header>
 
         <ul className="overflow-y-auto flex flex-col gap-gutter-sm pr-gutter-xs">
@@ -609,7 +801,7 @@ export function RequestHistoryModal({
             </li>
           ))}
         </ul>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }

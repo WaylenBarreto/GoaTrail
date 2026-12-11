@@ -1,3 +1,4 @@
+import { firebaseEnabled } from '../firebaseMode';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useRef, useState } from 'react';
 import { getSpecularColors, useTheme } from '../context/ThemeContext';
@@ -39,17 +40,21 @@ export const LandingView = memo(function LandingView({
   const glassDivider = isDark ? 'border-white/12' : 'border-black/10';
   const glassDivideY = isDark ? 'divide-white/12' : 'divide-black/10';
 
-  const [trackQuery, setTrackQuery] = useState('CS-2026-00142');
+  const [trackQuery, setTrackQuery] = useState('');
   const trackInputRef = useRef<HTMLInputElement | null>(null);
 
   const normalizedQuery = trackQuery.trim().toUpperCase();
-  const matchedComplaint =
-    complaints.find((c) => c.id.toUpperCase() === normalizedQuery) ?? null;
-  const fallbackComplaint = complaints[0];
+  const matchedComplaint = normalizedQuery
+    ? complaints.find((c) => c.id.toUpperCase() === normalizedQuery) ?? null
+    : null;
+  const fallbackComplaint = complaints[0] ?? null;
   const previewComplaint = matchedComplaint ?? fallbackComplaint;
 
-  const extraComplaintsCount = Math.max(0, complaints.length - 4);
-  const totalAnalysed = 142 + extraComplaintsCount;
+  const totalAnalysed = complaints.length;
+  const totalFrozenLive = complaints.reduce((s, c) => s + c.frozenAmount, 0);
+  const uniqueIdentifiers = new Set(
+    complaints.map((c) => c.suspectIdentifier.trim().toLowerCase()).filter(Boolean)
+  ).size;
 
   const handleTrackFocus = () => {
     trackInputRef.current?.focus();
@@ -148,6 +153,15 @@ export const LandingView = memo(function LandingView({
                 >
                   <span>Track Complaint</span>
                 </SpecularButton>
+
+                {firebaseEnabled && (
+                  <a
+                    href="/intake"
+                    className="cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] sm:min-h-10 rounded border border-dark-outline-variant bg-dark-surface-container-high/80 text-dark-on-surface font-label text-label-lg hover:border-dark-primary whitespace-nowrap shrink-0"
+                  >
+                    <span>Firebase Intake</span>
+                  </a>
+                )}
               </div>
             </motion.div>
 
@@ -200,7 +214,7 @@ export const LandingView = memo(function LandingView({
                       type="text"
                       value={trackQuery}
                       onChange={(e) => setTrackQuery(e.target.value)}
-                      placeholder="CS-2026-00142"
+                      placeholder="Enter complaint ID (e.g. GT-2026-...)"
                       aria-describedby="track-hint"
                       className={`w-full rounded border px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none ${
                         isDark
@@ -212,15 +226,18 @@ export const LandingView = memo(function LandingView({
                       id="track-hint"
                       className="font-label text-label-sm text-dark-on-surface-variant"
                     >
-                      {matchedComplaint
-                        ? `Last Updated: ${matchedComplaint.lastUpdated}`
-                        : `Reference not found — showing ${previewComplaint.id}. Try: ${complaints
-                            .slice(0, 4)
-                            .map((c) => c.id)
-                            .join(', ')}`}
+                      {!previewComplaint
+                        ? 'No complaints filed yet.'
+                        : matchedComplaint
+                          ? `Last Updated: ${matchedComplaint.lastUpdated}`
+                          : `Showing ${previewComplaint.id}. Live IDs: ${complaints
+                              .slice(0, 4)
+                              .map((c) => c.id)
+                              .join(', ')}`}
                     </span>
                   </label>
 
+                  {previewComplaint ? (
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={previewComplaint.id}
@@ -309,6 +326,22 @@ export const LandingView = memo(function LandingView({
                       </ol>
                     </motion.div>
                   </AnimatePresence>
+                  ) : (
+                    <div
+                      className={`rounded border p-gutter-md flex flex-col gap-gutter-xs ${
+                        isDark
+                          ? 'bg-white/[0.04] border-white/12'
+                          : 'bg-white/60 border-black/10'
+                      }`}
+                    >
+                      <span className="font-title text-title-sm text-dark-on-surface">
+                        Live Case Tracker Ready
+                      </span>
+                      <span className="font-body text-body-md text-dark-on-surface-variant">
+                        Sign in and click Report Cyber Fraud to file a complaint and follow bank coordination progress in real time.
+                      </span>
+                    </div>
+                  )}
                 </form>
 
                 <footer
@@ -329,11 +362,13 @@ export const LandingView = memo(function LandingView({
                     followMouse
                     proximity={250}
                     onClick={() =>
-                      onNavigatePortal('victim', previewComplaint.id)
+                      previewComplaint
+                        ? onNavigatePortal('victim', previewComplaint.id)
+                        : onOpenReportModal()
                     }
                     className="w-full sm:w-auto min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
                   >
-                    View Case Timeline
+                    {previewComplaint ? 'View Case Timeline' : 'File First Complaint'}
                   </SpecularButton>
                 </footer>
               </article>
@@ -354,10 +389,10 @@ export const LandingView = memo(function LandingView({
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-lg">
               <div className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
-                  Average Investigation Response
+                  Total Frozen Funds
                 </span>
                 <span className="font-headline text-headline-lg text-dark-on-surface tabular-nums">
-                  11m 40s
+                  {formatINR(totalFrozenLive)}
                 </span>
               </div>
               <div className="flex flex-col gap-gutter-xs">
@@ -370,10 +405,10 @@ export const LandingView = memo(function LandingView({
               </div>
               <div className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
-                  Connected Fraud Networks
+                  Tracked Fraud Identifiers
                 </span>
                 <span className="font-headline text-headline-lg text-dark-on-surface tabular-nums">
-                  38
+                  {uniqueIdentifiers}
                 </span>
               </div>
               <div className="flex flex-col gap-gutter-xs">
@@ -1052,6 +1087,61 @@ export const LandingView = memo(function LandingView({
               <p className="font-body text-body-md text-dark-on-surface-variant">
                 Important user actions and investigation updates are recorded
                 for accountability.
+              </p>
+            </article>
+          </div>
+        </motion.section>
+
+        {/* Platform Intelligence & Planned Locality Map */}
+        <motion.section
+          id="architecture"
+          {...SECTION_REVEAL}
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-section-lg border-t border-dark-outline-variant"
+        >
+          <div className="flex flex-col gap-gutter-sm mb-section">
+            <h2 className="font-display text-display-md-mobile md:text-display-md text-dark-on-surface text-balance">
+              Built on live graph, document &amp; AI intelligence
+            </h2>
+            <p className="font-body text-body-lg text-dark-on-surface-variant max-w-prose text-pretty">
+              Real-time Firebase orchestration paired with Neo4j mule-network
+              mapping, LangChain + Groq evidence RAG, and upcoming Goa locality
+              hotspot visualization.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+            <article className={`rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-sm`}>
+              <span className="font-mono text-mono-sm text-dark-primary">GRAPH ENGINE</span>
+              <h3 className="font-title text-title-lg text-dark-on-surface">
+                Neo4j Money-Mule Network
+              </h3>
+              <p className="font-body text-body-md text-dark-on-surface-variant">
+                Links victims, transactions, suspect handles, and onward bank
+                hops in Neo4j AuraDB to surface coordinated fraud rings.
+              </p>
+            </article>
+
+            <article className={`rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-sm`}>
+              <span className="font-mono text-mono-sm text-dark-primary">DOCUMENT RAG &amp; OCR</span>
+              <h3 className="font-title text-title-lg text-dark-on-surface">
+                LangChain + Groq Evidence Search
+              </h3>
+              <p className="font-body text-body-md text-dark-on-surface-variant">
+                Extracts text from uploaded PDFs and screenshots via OCR,
+                indexes chunks with LangChain, and answers investigator queries
+                with SHA-256 citations via Groq.
+              </p>
+            </article>
+
+            <article className={`rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-sm`}>
+              <span className="font-mono text-mono-sm text-dark-primary">ROADMAP · OPENSTREETMAP</span>
+              <h3 className="font-title text-title-lg text-dark-on-surface">
+                Goa Locality Fraud Hotspots
+              </h3>
+              <p className="font-body text-body-md text-dark-on-surface-variant">
+                Privacy-preserving OpenStreetMap layer showing anonymized scam
+                clusters across Panaji, Calangute, Margao, and Vasco localities
+                (planned next phase).
               </p>
             </article>
           </div>

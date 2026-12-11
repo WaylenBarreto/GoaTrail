@@ -1,5 +1,23 @@
 # GoaTrail
 
+## Run the Firebase demo
+
+With Node 22 and Java 21 or later, run `npm ci`, `npm ci --prefix functions`, then `npm run demo`. Open `http://localhost:3000/intake`. The emulator logs the verification link. Seeded emails are `victim@example.test`, `tourist@example.test`, `officer@example.test`, `bank@example.test`, `second-bank@example.test`, and `supervisor@example.test`. The two bank organization IDs are `goa-bank` and `second-bank`.
+
+For Docker, run `docker compose up --build`. Seed its emulators using `docker compose exec -e FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GCLOUD_PROJECT=demo-goatrail firebase node functions/seed.mjs`. Run `npm run test:workflow` on unused emulator ports for the automated acceptance tests.
+
+## Firebase configuration
+
+Install dependencies with `npm ci` and `npm ci --prefix functions`. Run `npx firebase emulators:start --only auth,firestore,functions --project demo-goatrail`. In a second terminal set `VITE_FIREBASE_EMULATORS=true` in the Vite environment and run `npm run dev`. Open `/intake`. The Auth emulator prints the sign-in link locally. The authenticated workspace uses callable Functions and private Firestore collections.
+
+For a local staff invitation set `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and `GCLOUD_PROJECT=demo-goatrail` in the operator shell. Run `node functions/invite.mjs officer@example.test investigator goa-demo`. Use role `supervisor` with the same station or `bank` with the institution ID used by the referral. Sign in with the invited email. For hosted provisioning use trusted Firebase Admin credentials in the operator environment.
+
+Use the investigator timeline to obtain the bank request reference for supervisor restoration. Run `npx firebase emulators:exec --only firestore --project demo-goatrail "node functions/workflow.test.mjs"` to exercise the four-role workflow.
+
+Run the access-control checks with `npx firebase emulators:exec --only firestore --project demo-goatrail "node tests/firestore.mjs"`.
+
+For a hosted synthetic demo, configure a Firebase web app, Firestore, email-link authentication and the authorized hosting domain. Supply `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_API_KEY` and `VITE_FIREBASE_AUTH_DOMAIN` at build time. Deploy Functions, Firestore rules and Hosting together. The scheduled escalation function needs Cloud Scheduler. The legacy portal previews use local fixtures.
+
 An integrated cybercrime intelligence, complaint intake, and multi-agency investigation command platform connecting victims, police investigators, banking nodal desks, and system administrators to trace fraud trails and accelerate fund recovery.
 
 ---
@@ -82,4 +100,5 @@ This project includes a preconfigured `vercel.json` for Vite static builds (`dis
 1. Connect the repository in the Vercel dashboard (or run `npx vercel` from the project root).
 2. Vercel automatically picks up `npm run build` and `dist` from `vercel.json`.
 3. Static assets in `public/assets/` (including the Goa Coastal Trail logo and favicon) are served from `/assets/*`.
+
 

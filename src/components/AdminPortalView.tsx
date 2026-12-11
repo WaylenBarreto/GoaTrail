@@ -4,7 +4,9 @@ import { getSpecularColors, useTheme } from '../context/ThemeContext';
 import {
   BankComplianceEntry,
   ComplaintRecord,
+  InstitutionUnit,
   PortalView,
+  RegisteredUserRecord,
 } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
 import { LIST_ITEM_ANIMATE, SPRING_INDICATOR } from '../utils/motion';
@@ -15,54 +17,19 @@ import { SpecularButton } from './SpecularButton';
 interface AdminPortalViewProps {
   complaints: ComplaintRecord[];
   bankLogs: BankComplianceEntry[];
+  institutions: InstitutionUnit[];
+  registeredUsers?: RegisteredUserRecord[];
+  onToggleInstitution: (id: string) => void | Promise<void>;
   onNavigatePortal: (portal: PortalView, caseId?: string) => void;
-  onResetDemo: () => void;
 }
-
-interface InstitutionUnit {
-  id: string;
-  name: string;
-  lead: string;
-  protocol: string;
-  status: 'Active' | 'Maintenance';
-}
-
-const INITIAL_INSTITUTIONS: InstitutionUnit[] = [
-  {
-    id: 'inst-panaji',
-    name: 'Panaji Cyber Crime Police Station',
-    lead: 'North Goa District Lead · Insp. R. Kulkarni',
-    protocol: 'RBAC Enforced',
-    status: 'Active',
-  },
-  {
-    id: 'inst-margao',
-    name: 'Margao Cyber Crime Police Station',
-    lead: 'South Goa District Lead · Insp. P. Sawant',
-    protocol: 'RBAC Enforced',
-    status: 'Active',
-  },
-  {
-    id: 'inst-cells',
-    name: 'Mapusa & Vasco Rapid Response Cells',
-    lead: 'Sub-Divisional Cyber Units · Duty Officers',
-    protocol: 'TLS 1.3 Verified',
-    status: 'Active',
-  },
-  {
-    id: 'inst-banks',
-    name: 'HDFC, SBI, ICICI & Axis Nodal Desks',
-    lead: 'Goa Regional Lien & Recovery Desk · S. Deshmukh',
-    protocol: 'Core Banking Sync',
-    status: 'Active',
-  },
-];
 
 export function AdminPortalView({
   complaints,
   bankLogs,
+  institutions,
+  registeredUsers = [],
+  onToggleInstitution,
   onNavigatePortal,
-  onResetDemo,
 }: AdminPortalViewProps) {
   const { isDark } = useTheme();
   const specular = getSpecularColors(isDark, 0.06);
@@ -70,8 +37,6 @@ export function AdminPortalView({
   const [activeNav, setActiveNav] = useState<
     'command' | 'institutions' | 'logs'
   >('command');
-  const [institutions, setInstitutions] =
-    useState<InstitutionUnit[]>(INITIAL_INSTITUTIONS);
   const [searchQuery, setSearchQuery] = useState('');
   const [caseFilter, setCaseFilter] = useState<string>('ALL');
   const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
@@ -116,29 +81,30 @@ export function AdminPortalView({
     }
   };
 
-  const handleToggleInstitution = (id: string) => {
-    setInstitutions((prev) =>
-      prev.map((unit) => {
-        if (unit.id !== id) return unit;
-        const nextStatus = unit.status === 'Active' ? 'Maintenance' : 'Active';
-        setAdminStatusMsg(
-          `${unit.name} state changed to ${nextStatus} window.`
-        );
-        return { ...unit, status: nextStatus };
-      })
-    );
+  const handleToggleInstitution = async (id: string) => {
+    await onToggleInstitution(id);
+    const unit = institutions.find((u) => u.id === id);
+    if (unit) {
+      const nextStatus = unit.status === 'Active' ? 'Maintenance' : 'Active';
+      setAdminStatusMsg(
+        `${unit.name} state updated in Firestore to ${nextStatus}.`
+      );
+    }
   };
 
-  const handleReset = () => {
-    onResetDemo();
-    setInstitutions(INITIAL_INSTITUTIONS);
+  const handleClearFilters = () => {
     setSearchQuery('');
     setCaseFilter('ALL');
-    setAdminStatusMsg('Workspace records and compliance logs reset.');
+    setAdminStatusMsg('Audit log filters cleared.');
   };
 
   const handleExportCsv = () => {
-    const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
+    const escapeCsv = (value: string) => {
+      const startsWithFormula = /^\s*[=+\-@＝＋－＠]/u.test(value);
+      const startsWithControl = /^[\t\r\n]/.test(value);
+      const cell = startsWithFormula || startsWithControl ? `'${value}` : value;
+      return `"${cell.replace(/"/g, '""')}"`;
+    };
     const header = ['Entry ID', 'Case ID', 'Bank Account', 'Timestamp', 'Summary', 'Attachment', 'SHA-256'].join(',');
     const rows = filteredLogs.map((log) =>
       [
@@ -257,16 +223,16 @@ export function AdminPortalView({
           <div className="flex items-center gap-gutter-sm shrink-0">
             <button
               type="button"
-              onClick={handleReset}
+              onClick={handleClearFilters}
               className="cs-btn-tactile inline-flex items-center justify-center gap-1.5 px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span
                 className="material-symbols-outlined text-title-md"
                 aria-hidden="true"
               >
-                restart_alt
+                filter_alt_off
               </span>
-              <span>Reset Data</span>
+              <span>Clear Filters</span>
             </button>
           </div>
         </section>
@@ -544,6 +510,73 @@ export function AdminPortalView({
             </div>
           </section>
         </div>
+
+        {/* Registered User Emails (Firestore users collection) */}
+        <section className="rounded-md bg-dark-surface-container-low/90 border border-dark-outline-variant overflow-hidden">
+          <div className="px-4 sm:px-gutter-lg py-gutter-md border-b border-dark-outline-variant flex items-center justify-between gap-gutter-md">
+            <div className="flex flex-col gap-gutter-xs">
+              <h2 className="font-title text-title-lg text-dark-on-surface">
+                Registered Portal Accounts
+              </h2>
+              <span className="font-label text-label-sm text-dark-on-surface-variant">
+                Verified citizen and staff email directory
+              </span>
+            </div>
+            <span className="font-mono text-mono-sm text-dark-on-surface-variant shrink-0">
+              {registeredUsers.length} USERS
+            </span>
+          </div>
+          {registeredUsers.length === 0 ? (
+            <p className="px-4 py-gutter-lg text-center font-body text-body-md text-dark-on-surface-variant">
+              No registered user records synced yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-dark-outline-variant bg-dark-surface-container">
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      Email
+                    </th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      Name
+                    </th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      Provider
+                    </th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      Verified
+                    </th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      Last Login
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-dark-outline-variant">
+                  {registeredUsers.map((u) => (
+                    <tr key={u.uid}>
+                      <td className="px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-primary">
+                        {u.email}
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm font-body text-body-sm text-dark-on-surface">
+                        {u.displayName}
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface-variant">
+                        {u.provider}
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface">
+                        {u.emailVerified ? 'Yes' : 'Pending'}
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface-variant">
+                        {u.lastLoginAt}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         {/* Interactive Audit Logs Explorer */}
         <section

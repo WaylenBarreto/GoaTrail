@@ -14,32 +14,19 @@ export function formatFileSize(bytes: number): string {
 }
 
 export async function computeFileSha256(file: File): Promise<string> {
-  try {
-    const buffer = await file.arrayBuffer();
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const hex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-    return `sha256:${hex.slice(0, 4)}...${hex.slice(-4)}`;
-  } catch {
-    return computeStringSha256(`${file.name}-${file.size}-${Date.now()}`);
-  }
+  return computeSha256(await file.arrayBuffer());
 }
 
 export async function computeStringSha256(input: string): Promise<string> {
-  try {
-    const data = new TextEncoder().encode(input);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const hex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-    return `sha256:${hex.slice(0, 4)}...${hex.slice(-4)}`;
-  } catch {
-    const fallback = Math.abs(
-      input.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
-    )
-      .toString(16)
-      .padStart(8, '0');
-    return `sha256:${fallback.slice(0, 4)}...${fallback.slice(-4)}`;
-  }
+  return computeSha256(new TextEncoder().encode(input).buffer);
+}
+
+async function computeSha256(bytes: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+  return `sha256:${hex}`;
 }
 
 export function currentISTTimestamp(): string {
