@@ -4,6 +4,7 @@ import { ComplaintRecord, PortalView } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
 import { EASE_SETTLE, SECTION_REVEAL } from '../utils/motion';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
+import { SpecularButton } from './SpecularButton';
 
 interface LandingViewProps {
   complaints: ComplaintRecord[];
@@ -54,7 +55,7 @@ export function LandingView({
               </span>
             </span>
             <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-              CYBERSHIELD
+              GOATRAIL
             </span>
           </a>
 
@@ -99,14 +100,28 @@ export function LandingView({
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-gutter-sm shrink-0">
-            <button
-              type="button"
+            <SpecularButton
+              size="sm"
+              radius={8}
+              tint="#ffffff"
+              tintOpacity={0.06}
+              textColor="#f5f5f5"
+              lineColor="#ffffff"
+              baseColor="#525252"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
               onClick={onOpenLogin}
-              className="cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] sm:min-h-10 px-3 sm:px-4 whitespace-nowrap shrink-0"
             >
               <span className="sm:hidden">Login</span>
               <span className="hidden sm:inline">Portal Login</span>
-            </button>
+            </SpecularButton>
 
             <button
               type="button"
@@ -168,13 +183,27 @@ export function LandingView({
                   <span>Report Cyber Fraud</span>
                 </button>
 
-                <button
-                  type="button"
+                <SpecularButton
+                  size="md"
+                  radius={8}
+                  tint="#ffffff"
+                  tintOpacity={0.05}
+                  textColor="#f5f5f5"
+                  lineColor="#ffffff"
+                  baseColor="#525252"
+                  intensity={1}
+                  idleIntensity={0.35}
+                  shineSize={10}
+                  shineFade={34}
+                  thickness={1.2}
+                  glow={1}
+                  followMouse
+                  proximity={250}
                   onClick={handleTrackFocus}
-                  className="cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
                 >
                   <span>Track Complaint</span>
-                </button>
+                </SpecularButton>
               </div>
             </motion.div>
 
@@ -315,15 +344,29 @@ export function LandingView({
                 </form>
 
                 <footer className="pt-gutter-md border-t border-dark-outline-variant flex items-center justify-end gap-gutter-md">
-                  <button
-                    type="button"
+                  <SpecularButton
+                    size="md"
+                    radius={8}
+                    tint="#ffffff"
+                    tintOpacity={0.08}
+                    textColor="#f5f5f5"
+                    lineColor="#ffffff"
+                    baseColor="#525252"
+                    intensity={1}
+                    idleIntensity={0.35}
+                    shineSize={10}
+                    shineFade={34}
+                    thickness={1.2}
+                    glow={1}
+                    followMouse
+                    proximity={250}
                     onClick={() =>
                       onNavigatePortal('victim', previewComplaint.id)
                     }
-                    className="cs-btn-tactile w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm min-h-[44px] sm:min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
                   >
                     View Case Timeline
-                  </button>
+                  </SpecularButton>
                 </footer>
               </article>
             </motion.div>
@@ -998,7 +1041,7 @@ export function LandingView({
               shield_lock
             </span>
             <span className="font-label text-label-lg text-dark-on-surface">
-              CYBERSHIELD
+              GOATRAIL
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-lg">

@@ -10,6 +10,7 @@ import {
   SPRING_INDICATOR,
 } from '../utils/motion';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
+import { SpecularButton } from './SpecularButton';
 
 interface InvestigatorPortalViewProps {
   complaints: ComplaintRecord[];
@@ -167,7 +168,7 @@ export function InvestigatorPortalView({
                 </span>
               </span>
               <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-                CYBERSHIELD
+                GOATRAIL
               </span>
             </button>
           </div>
@@ -245,11 +246,26 @@ export function InvestigatorPortalView({
               </span>
             </div>
 
-            <button
-              type="button"
+            <SpecularButton
+              size="sm"
+              radius={8}
+              tint="#ffffff"
+              tintOpacity={0.06}
+              textColor="#f5f5f5"
+              lineColor="#ffffff"
+              baseColor="#525252"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
               onClick={onOpenLogin}
               title="Switch Portal"
-              className="cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-2.5 sm:px-gutter-md py-2 min-h-[44px] min-w-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Switch Portal"
+              className="px-2.5 sm:px-gutter-md py-2 min-h-[44px] min-w-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -258,7 +274,7 @@ export function InvestigatorPortalView({
                 swap_horiz
               </span>
               <span className="hidden sm:inline">Switch Portal</span>
-            </button>
+            </SpecularButton>
 
             <button
               type="button"
@@ -976,13 +992,27 @@ export function InvestigatorPortalView({
                   </AnimatePresence>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
-                    <button
-                      type="button"
+                    <SpecularButton
+                      size="sm"
+                      radius={8}
+                      tint="#ffffff"
+                      tintOpacity={0.06}
+                      textColor="#f5f5f5"
+                      lineColor="#ffffff"
+                      baseColor="#525252"
+                      intensity={1}
+                      idleIntensity={0.35}
+                      shineSize={10}
+                      shineFade={34}
+                      thickness={1.2}
+                      glow={1}
+                      followMouse
+                      proximity={250}
                       onClick={() => onNavigatePortal('victim', selected.id)}
-                      className="cs-btn-tactile inline-flex items-center justify-center px-gutter-md py-2.5 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest cursor-pointer"
+                      className="px-gutter-md py-2.5 min-h-[44px] sm:min-h-10"
                     >
                       Inspect Evidence ({selected.evidence.length})
-                    </button>
+                    </SpecularButton>
                     <button
                       type="submit"
                       className="cs-btn-tactile inline-flex items-center justify-center px-gutter-md py-2.5 min-h-[44px] sm:min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container cursor-pointer"
@@ -1007,7 +1037,7 @@ export function InvestigatorPortalView({
               shield_lock
             </span>
             <span className="font-label text-label-lg text-dark-on-surface">
-              CYBERSHIELD
+              GOATRAIL
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-lg">

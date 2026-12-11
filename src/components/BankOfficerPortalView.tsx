@@ -18,6 +18,7 @@ import {
   SPRING_INDICATOR,
 } from '../utils/motion';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
+import { SpecularButton } from './SpecularButton';
 
 interface BankOfficerPortalViewProps {
   complaints: ComplaintRecord[];
@@ -173,7 +174,7 @@ export function BankOfficerPortalView({
                 </span>
               </span>
               <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-                CYBERSHIELD
+                GOATRAIL
               </span>
             </button>
           </div>
@@ -269,11 +270,26 @@ export function BankOfficerPortalView({
               </span>
             </div>
 
-            <button
-              type="button"
+            <SpecularButton
+              size="sm"
+              radius={8}
+              tint="#ffffff"
+              tintOpacity={0.06}
+              textColor="#f5f5f5"
+              lineColor="#ffffff"
+              baseColor="#525252"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
               onClick={onOpenLogin}
               title="Switch Portal"
-              className="cs-btn-tactile inline-flex items-center justify-center px-2.5 sm:px-gutter-sm py-2 min-h-[44px] min-w-[44px] sm:min-h-10 sm:min-w-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Switch Portal"
+              className="px-2.5 sm:px-gutter-sm py-2 min-h-[44px] min-w-[44px] sm:min-h-10 sm:min-w-10 whitespace-nowrap shrink-0"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -282,7 +298,7 @@ export function BankOfficerPortalView({
                 swap_horiz
               </span>
               <span className="sr-only">Switch Portal</span>
-            </button>
+            </SpecularButton>
 
             <button
               type="button"
@@ -321,10 +337,24 @@ export function BankOfficerPortalView({
             </p>
           </div>
           <div className="flex items-center gap-gutter-sm shrink-0 w-full md:w-auto">
-            <button
-              type="button"
+            <SpecularButton
+              size="sm"
+              radius={8}
+              tint="#ffffff"
+              tintOpacity={0.06}
+              textColor="#f5f5f5"
+              lineColor="#ffffff"
+              baseColor="#525252"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
               onClick={onOpenRequestHistory}
-              className="cs-btn-tactile w-full md:w-auto inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full md:w-auto px-gutter-md py-2 min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -333,7 +363,7 @@ export function BankOfficerPortalView({
                 history
               </span>
               <span>Request History</span>
-            </button>
+            </SpecularButton>
           </div>
         </section>
 
@@ -842,7 +872,7 @@ export function BankOfficerPortalView({
               shield_lock
             </span>
             <span className="font-label text-label-lg text-dark-on-surface">
-              CYBERSHIELD
+              GOATRAIL
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-lg">

@@ -8,6 +8,7 @@ import {
 import { formatINR } from '../utils/crypto';
 import { LIST_ITEM_ANIMATE, SPRING_INDICATOR } from '../utils/motion';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
+import { SpecularButton } from './SpecularButton';
 
 interface AdminPortalViewProps {
   complaints: ComplaintRecord[];
@@ -152,7 +153,7 @@ export function AdminPortalView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'cybershield-audit-logs.csv';
+    link.download = 'goatrail-audit-logs.csv';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -186,7 +187,7 @@ export function AdminPortalView({
                 </span>
               </span>
               <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-                CYBERSHIELD
+                GOATRAIL
               </span>
             </button>
           </div>
@@ -299,10 +300,24 @@ export function AdminPortalView({
               <span className="hidden sm:inline">Reset Data</span>
             </button>
 
-            <button
-              type="button"
+            <SpecularButton
+              size="sm"
+              radius={8}
+              tint="#ffffff"
+              tintOpacity={0.07}
+              textColor="#f5f5f5"
+              lineColor="#ffffff"
+              baseColor="#525252"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
               onClick={onOpenLogin}
-              className="cs-btn-tactile inline-flex items-center justify-center gap-1.5 px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -312,7 +327,7 @@ export function AdminPortalView({
               </span>
               <span className="sm:hidden">Switch</span>
               <span className="hidden sm:inline">Switch Portal</span>
-            </button>
+            </SpecularButton>
           </div>
         </div>
       </header>
@@ -628,10 +643,24 @@ export function AdminPortalView({
               </span>
             </div>
 
-            <button
-              type="button"
+            <SpecularButton
+              size="sm"
+              radius={8}
+              tint="#ffffff"
+              tintOpacity={0.06}
+              textColor="#f5f5f5"
+              lineColor="#ffffff"
+              baseColor="#525252"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
               onClick={handleExportCsv}
-              className="cs-btn-tactile w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full sm:w-auto px-gutter-md py-2 min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -640,7 +669,7 @@ export function AdminPortalView({
                 download
               </span>
               <span>Export CSV</span>
-            </button>
+            </SpecularButton>
           </header>
 
           {/* Search & Case Filter */}
@@ -734,7 +763,7 @@ export function AdminPortalView({
               shield_lock
             </span>
             <span className="font-label text-label-lg text-dark-on-surface">
-              CYBERSHIELD
+              GOATRAIL
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-lg">
