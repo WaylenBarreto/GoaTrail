@@ -160,6 +160,46 @@ export interface ComplaintRecord {
     model: string;
     analyzedAt: string;
   };
+  urlAnalysis?: {
+    url: string;
+    domain: string;
+    riskScore: number;
+    riskLabel: string;
+    indicators: string[];
+    analyzedAt: string;
+  };
+  slaEscalated?: boolean;
+  createdAtMs?: number;
+}
+
+export interface RepeatOffenderAlert {
+  id: string;
+  caseId: string;
+  identifier: string;
+  matchedCaseIds: string[];
+  severity: string;
+  message: string;
+  timestamp: string;
+  acknowledged: boolean;
+}
+
+export interface CaseNotification {
+  id: string;
+  caseId: string;
+  recipient: string;
+  channel: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  status: string;
+}
+
+export interface UrlAnalysisResult {
+  url: string;
+  domain: string;
+  riskScore: number;
+  riskLabel: string;
+  indicators: string[];
 }
 
 export interface InstitutionUnit {

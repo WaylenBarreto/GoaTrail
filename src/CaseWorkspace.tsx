@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import ComplaintImport from "./ComplaintImport";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "./firebaseClient";
+import { validateUploadedFile } from "./utils/fileValidation";
 
 type ReferenceItem = {
   kind: string;
@@ -351,7 +352,13 @@ export default function CaseWorkspace() {
         (bank && (fields.get("file") as File)?.size)
       ) {
         const file = fields.get("file") as File;
-        if (file.size > 500000) throw Error("Choose a file up to 500 KB.");
+        const checkRes = await validateUploadedFile(file, {
+          allowed: ["pdf", "png", "jpeg", "txt"],
+          maxBytes: 500_000,
+        });
+        if (!checkRes.valid) {
+          throw Error(checkRes.error || "Unsupported or invalid file.");
+        }
         const bytes = new Uint8Array(await file.arrayBuffer());
         let binary = "";
         for (const byte of bytes) binary += String.fromCharCode(byte);

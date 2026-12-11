@@ -30,6 +30,7 @@ import { auth, db, functions } from './firebaseClient';
 import {
   BankComplianceEntry,
   CampaignLinkerResponse,
+  CaseNotification,
   ComplaintRecord,
   EvidenceItem,
   InstitutionUnit,
@@ -37,6 +38,8 @@ import {
   PortalView,
   RagQueryResult,
   RegisteredUserRecord,
+  RepeatOffenderAlert,
+  UrlAnalysisResult,
 } from './types/cybershield';
 import { VIEW_TRANSITION } from './utils/motion';
 
@@ -81,6 +84,10 @@ const callLinkFraudCampaigns = httpsCallable<
   { syncFirst?: boolean; withAiBrief?: boolean },
   CampaignLinkerResponse
 >(functions, 'linkFraudCampaigns');
+const callAnalyzeSuspectUrl = httpsCallable<
+  { url: string; caseId?: string },
+  UrlAnalysisResult
+>(functions, 'analyzeSuspectUrl');
 const callRegisterUserProfile = httpsCallable<
   { displayName?: string; email?: string; photoURL?: string; provider?: string },
   Record<string, unknown>
@@ -109,6 +116,8 @@ export default function App() {
   const [bankLogs, setBankLogs] = useState<BankComplianceEntry[]>([]);
   const [institutions, setInstitutions] = useState<InstitutionUnit[]>([]);
   const [registeredUsers, setRegisteredUsers] = useState<RegisteredUserRecord[]>([]);
+  const [alerts, setAlerts] = useState<RepeatOffenderAlert[]>([]);
+  const [notifications, setNotifications] = useState<CaseNotification[]>([]);
 
   const navigateAuth = (mode: 'signup' | 'login' | null) => {
     const nextPath = mode === 'signup' ? '/signup' : mode === 'login' ? '/login' : '/';
@@ -271,11 +280,27 @@ export default function App() {
       }
     );
 
+    const unsubAlerts = onSnapshot(
+      query(collection(db, 'portalAlerts'), orderBy('createdAtMs', 'desc')),
+      (snap) => {
+        setAlerts(snap.docs.map((d) => d.data() as RepeatOffenderAlert));
+      }
+    );
+
+    const unsubNotifs = onSnapshot(
+      query(collection(db, 'portalNotifications'), orderBy('createdAtMs', 'desc')),
+      (snap) => {
+        setNotifications(snap.docs.map((d) => d.data() as CaseNotification));
+      }
+    );
+
     return () => {
       unsubComplaints();
       unsubLogs();
       unsubInst();
       unsubUsers();
+      unsubAlerts();
+      unsubNotifs();
     };
   }, [user?.uid, emailVerified]);
 
@@ -337,6 +362,22 @@ export default function App() {
     }
     const res = await callLinkFraudCampaigns({ syncFirst: true, withAiBrief });
     return res.data;
+  };
+
+  const handleAnalyzeSuspectUrl = async (
+    url: string,
+    caseId?: string
+  ): Promise<UrlAnalysisResult> => {
+    if (!requireSignedIn()) {
+      throw new Error('Sign in with Firebase Auth first.');
+    }
+    const res = await callAnalyzeSuspectUrl({ url, caseId });
+    return res.data;
+  };
+
+  const handleEscalateSla = async (caseId: string) => {
+    if (!requireSignedIn()) return;
+    await callPortalAction({ action: 'escalateSla', caseId });
   };
 
   const handleMarkUpdatesRead = async (caseId: string) => {
@@ -523,6 +564,7 @@ export default function App() {
                     onMarkUpdatesRead={handleMarkUpdatesRead}
                     onOpenReportModal={openReport}
                     onQueryRag={handleQueryRag}
+                    notifications={notifications}
                   />
                 )}
 
@@ -536,6 +578,9 @@ export default function App() {
                     onQueryRag={handleQueryRag}
                     onFetchNeo4jGraph={handleFetchNeo4jGraph}
                     onRunCampaignLinker={handleRunCampaignLinker}
+                    alerts={alerts}
+                    onAnalyzeSuspectUrl={handleAnalyzeSuspectUrl}
+                    onEscalateSla={handleEscalateSla}
                   />
                 )}
 
@@ -547,6 +592,7 @@ export default function App() {
                     onOpenRequestHistory={() => setShowRequestHistory(true)}
                     onAcknowledgeRequest={handleAcknowledgeRequest}
                     onSubmitBankResponse={handleSubmitBankResponse}
+                    onEscalateSla={handleEscalateSla}
                   />
                 )}
 

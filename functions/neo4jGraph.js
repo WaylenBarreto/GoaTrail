@@ -508,6 +508,35 @@ export async function linkCampaignPatternsFromNeo4j() {
   };
 }
 
+export async function syncSuspectDomainToNeo4j(caseId, domain, riskScore, riskLabel) {
+  const driver = getDriver();
+  if (!driver || !caseId || !domain) return { synced: false };
+  const session = driver.session();
+  try {
+    await session.executeWrite(async (tx) => {
+      await tx.run(
+        `
+        MERGE (c:Case {id: $caseId})
+        MERGE (i:Identifier {value: $domain})
+        SET i.kind = "Phishing Domain / APK",
+            i.riskScore = $riskScore,
+            i.riskLabel = $riskLabel
+        MERGE (c)-[:LINKED_DOMAIN]->(i)
+        `,
+        {
+          caseId,
+          domain: String(domain).toLowerCase(),
+          riskScore: neo4j.int(Math.round(riskScore || 0)),
+          riskLabel: String(riskLabel || "Suspicious"),
+        },
+      );
+    });
+    return { synced: true };
+  } finally {
+    await session.close();
+  }
+}
+
 export async function clearAllNeo4jData() {
   const driver = getDriver();
   if (!driver) return;

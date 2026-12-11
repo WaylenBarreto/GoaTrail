@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getSpecularColors, useTheme } from '../context/ThemeContext';
 import {
+  CaseNotification,
   ComplaintRecord,
   EvidenceItem,
   PortalView,
@@ -15,6 +16,7 @@ import {
   formatFileSize,
   formatINR,
 } from '../utils/crypto';
+import { validateUploadedFile } from '../utils/fileValidation';
 import {
   EASE_EXIT,
   EASE_SETTLE,
@@ -38,6 +40,7 @@ interface VictimPortalViewProps {
   onMarkUpdatesRead: (caseId: string) => void | Promise<void>;
   onOpenReportModal?: () => void;
   onQueryRag?: (question: string, caseId?: string) => Promise<RagQueryResult>;
+  notifications?: CaseNotification[];
 }
 
 export function VictimPortalView({
@@ -50,6 +53,7 @@ export function VictimPortalView({
   onMarkUpdatesRead,
   onOpenReportModal,
   onQueryRag,
+  notifications = [],
 }: VictimPortalViewProps) {
   const { isDark } = useTheme();
   const specular = getSpecularColors(isDark, 0.06);
@@ -114,20 +118,34 @@ export function VictimPortalView({
   );
   const newUpdatesCount = complaint.updates.filter((u) => u.isNew).length;
 
-  const handleFileChange = (files: FileList | null) => {
-    if (files && files.length > 0) {
-      setSelectedFile(files[0]);
-      setUploadFeedback(null);
+  const handleFileChange = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const candidate = files[0];
+    const checkRes = await validateUploadedFile(candidate);
+    if (!checkRes.valid) {
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setUploadFeedback(checkRes.error || 'Unsupported or invalid file.');
+      return;
     }
+    setSelectedFile(candidate);
+    setUploadFeedback(`Verified ${checkRes.kind?.toUpperCase()} document: ${candidate.name}`);
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+  const handleDrop = async (e: React.DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
     setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      setSelectedFile(e.dataTransfer.files[0]);
-      setUploadFeedback(null);
+    if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+    const candidate = e.dataTransfer.files[0];
+    const checkRes = await validateUploadedFile(candidate);
+    if (!checkRes.valid) {
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setUploadFeedback(checkRes.error || 'Unsupported or invalid file.');
+      return;
     }
+    setSelectedFile(candidate);
+    setUploadFeedback(`Verified ${checkRes.kind?.toUpperCase()} document: ${candidate.name}`);
   };
 
   const handleSubmitEvidence = async (e: React.FormEvent) => {
@@ -143,8 +161,9 @@ export function VictimPortalView({
     try {
       let fileBase64: string | undefined;
       if (selectedFile) {
-        if (selectedFile.size > 2_000_000) {
-          setUploadFeedback('Choose a file under 2 MB for OCR & RAG indexing.');
+        const checkRes = await validateUploadedFile(selectedFile);
+        if (!checkRes.valid) {
+          setUploadFeedback(checkRes.error || 'Invalid file blocked.');
           setIsSealing(false);
           return;
         }
@@ -851,6 +870,32 @@ export function VictimPortalView({
                   ))}
                 </AnimatePresence>
               </ul>
+
+              {notifications.filter((n) => n.caseId === complaint.id).length > 0 && (
+                <div className="pt-3 border-t border-dark-outline-variant flex flex-col gap-2">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant">
+                    SMS &amp; Email Milestone Notifications
+                  </span>
+                  <ul className="flex flex-col gap-1.5 text-xs">
+                    {notifications
+                      .filter((n) => n.caseId === complaint.id)
+                      .slice(0, 4)
+                      .map((n) => (
+                        <li
+                          key={n.id}
+                          className="rounded bg-dark-surface-container px-3 py-2 border border-dark-outline-variant flex items-center justify-between gap-2"
+                        >
+                          <span className="text-dark-on-surface">
+                            [{n.channel}] {n.title}: {n.message}
+                          </span>
+                          <span className="font-mono text-dark-primary shrink-0">
+                            {n.status}
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
             </section>
           </aside>
         </div>

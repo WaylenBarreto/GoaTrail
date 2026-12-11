@@ -13,6 +13,7 @@ import {
   formatINR,
   parseINRInput,
 } from '../utils/crypto';
+import { validateUploadedFile } from '../utils/fileValidation';
 import {
   EASE_EXIT,
   EASE_SETTLE,
@@ -36,6 +37,7 @@ interface BankOfficerPortalViewProps {
     attachmentName?: string;
     attachmentHash?: string;
   }) => void | Promise<void>;
+  onEscalateSla?: (caseId: string) => void | Promise<void>;
 }
 
 export function BankOfficerPortalView({
@@ -45,6 +47,7 @@ export function BankOfficerPortalView({
   onOpenRequestHistory,
   onAcknowledgeRequest,
   onSubmitBankResponse,
+  onEscalateSla,
 }: BankOfficerPortalViewProps) {
   const { isDark } = useTheme();
   const specular = getSpecularColors(isDark, 0.06);
@@ -146,12 +149,37 @@ export function BankOfficerPortalView({
     );
   };
 
+  const handleAttachmentChange = async (files: FileList | null) => {
+    if (!files || files.length === 0) {
+      setAttachmentFile(null);
+      return;
+    }
+    const candidate = files[0];
+    const checkRes = await validateUploadedFile(candidate);
+    if (!checkRes.valid) {
+      setAttachmentFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setFeedback(checkRes.error || 'Unsupported or invalid attachment.');
+      return;
+    }
+    setAttachmentFile(candidate);
+    setFeedback(`Verified ${checkRes.kind?.toUpperCase()} attachment: ${candidate.name}`);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setFeedback(null);
 
     try {
+      if (attachmentFile) {
+        const checkRes = await validateUploadedFile(attachmentFile);
+        if (!checkRes.valid) {
+          setFeedback(checkRes.error || 'Unsupported attachment blocked.');
+          setIsSubmitting(false);
+          return;
+        }
+      }
       const parsedAmount = parseINRInput(frozenInput);
       const attachmentHash = attachmentFile
         ? await computeFileSha256(attachmentFile)
@@ -695,14 +723,8 @@ export function BankOfficerPortalView({
                     ref={fileInputRef}
                     type="file"
                     className="sr-only"
-                    accept=".pdf,.csv,.png,.jpg"
-                    onChange={(e) =>
-                      setAttachmentFile(
-                        e.target.files && e.target.files[0]
-                          ? e.target.files[0]
-                          : null
-                      )
-                    }
+                    accept=".pdf,.csv,.png,.jpg,.jpeg,.txt"
+                    onChange={(e) => void handleAttachmentChange(e.target.files)}
                   />
                 </label>
 
@@ -782,6 +804,45 @@ export function BankOfficerPortalView({
                   ))}
                 </AnimatePresence>
               </ul>
+
+              {/* Golden Hour SLA + ISO 20022 Export */}
+              <div className="pt-3 border-t border-dark-outline-variant flex flex-wrap items-center justify-between gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const isoPayload = {
+                      msgType: 'camt.053.001.08',
+                      caseId: selected.id,
+                      bank: selected.bankName,
+                      account: selected.maskedAccount,
+                      utrReference: selected.utrReference,
+                      freezeStatus: selected.freezeStatus,
+                      frozenAmountInr: selected.frozenAmount,
+                      lienReference: selected.lienReference || 'PENDING',
+                      exportedAt: new Date().toISOString(),
+                    };
+                    const blob = new Blob([JSON.stringify(isoPayload, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${selected.id}-iso20022-lien.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="px-3 py-1.5 rounded border border-dark-outline-variant bg-dark-surface-container text-dark-on-surface hover:border-dark-primary font-label cursor-pointer"
+                >
+                  Export ISO 20022 JSON
+                </button>
+                {onEscalateSla && !selected.acknowledged && (
+                  <button
+                    type="button"
+                    onClick={() => void onEscalateSla(selected.id)}
+                    className="px-3 py-1.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-400 font-label cursor-pointer"
+                  >
+                    {selected.slaEscalated ? 'SLA Escalated' : 'Golden Hour SLA · Escalate'}
+                  </button>
+                )}
+              </div>
             </section>
           </aside>
         </div>

@@ -20,16 +20,66 @@ export function extractSignalsFromText(text) {
 }
 
 export async function extractDocumentText(bytes, fileName = "") {
-  const isPdf = bytes.subarray(0, 5).toString() === "%PDF-";
-  const isPng = bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
-  const isJpeg = bytes.subarray(0, 3).toString("hex") === "ffd8ff";
-  const isTxt =
-    fileName.toLowerCase().endsWith(".txt") &&
-    !bytes.includes(0) &&
-    Buffer.from(bytes.toString("utf8")).equals(bytes);
+  if (!bytes || bytes.length === 0) {
+    throw new Error("Uploaded file is empty (0 bytes).");
+  }
+  if (bytes.length > 2_000_000) {
+    throw new Error("Uploaded file exceeds 2 MB size limit.");
+  }
 
+  // Block disguised executables, ELF binaries, archives/APKs, and shell scripts
+  const hex2 = bytes.subarray(0, 2).toString("hex");
+  const hex4 = bytes.subarray(0, 4).toString("hex");
+  if (
+    hex2 === "4d5a" || // MZ (Windows EXE/DLL)
+    hex4 === "7f454c46" || // ELF
+    hex4 === "504b0304" || // ZIP/APK/JAR
+    hex2 === "2321" // #!
+  ) {
+    throw new Error("Executable or archive payload detected and blocked.");
+  }
+
+  const lowerName = String(fileName || "").toLowerCase();
+  const ext = lowerName.includes(".") ? lowerName.split(".").pop() : "";
+  const isPdf = bytes.subarray(0, 5).toString() === "%PDF-";
+  const isPng =
+    bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" &&
+    bytes.subarray(12, 16).toString() === "IHDR";
+  const isJpeg =
+    bytes.subarray(0, 3).toString("hex") === "ffd8ff" &&
+    bytes.length >= 16;
+
+  let isTxt = false;
+  if (ext === "txt" || ext === "csv" || !ext) {
+    if (!bytes.includes(0)) {
+      try {
+        const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        if (/<\s*(script|iframe|svg|object|embed|!doctype\s+html|html)\b/i.test(decoded)) {
+          throw new Error("HTML/script tags detected in text file and blocked.");
+        }
+        isTxt = decoded.trim().length > 0;
+      } catch (err) {
+        if (err instanceof Error && err.message.includes("HTML/script")) throw err;
+        isTxt = false;
+      }
+    }
+  }
+
+  // Enforce extension matches genuine magic bytes when an extension is provided
+  if (ext === "pdf" && !isPdf) {
+    throw new Error("Invalid PDF: file signature does not match .pdf extension.");
+  }
+  if (ext === "png" && !isPng) {
+    throw new Error("Invalid PNG: corrupted header or spoofed .png extension.");
+  }
+  if ((ext === "jpg" || ext === "jpeg") && !isJpeg) {
+    throw new Error("Invalid JPEG: corrupted header or spoofed image extension.");
+  }
+  if ((ext === "txt" || ext === "csv") && !isTxt) {
+    throw new Error("Invalid text/CSV file: must be non-empty UTF-8 plain text.");
+  }
   if (!isPdf && !isPng && !isJpeg && !isTxt) {
-    throw new Error("Unsupported file type. Upload PDF, PNG, JPEG, or UTF-8 TXT.");
+    throw new Error("Unsupported file type. Upload genuine PDF, PNG, JPEG, TXT, or CSV.");
   }
 
   let text = "";
@@ -39,25 +89,32 @@ export async function extractDocumentText(bytes, fileName = "") {
     text = bytes.toString("utf8").trim();
     ocrMethod = "utf8-text";
   } else if (isPdf) {
-    const loading = pdfjs.getDocument({
-      data: new Uint8Array(bytes),
-      useSystemFonts: true,
-      disableFontFace: true,
-    });
-    const doc = await loading.promise;
     try {
-      const parts = [];
-      for (let pageNo = 1; pageNo <= Math.min(doc.numPages, 15); pageNo++) {
-        const page = await doc.getPage(pageNo);
-        const content = await page.getTextContent();
-        parts.push(
-          content.items.map((item) => ("str" in item ? item.str : "")).join(" "),
-        );
+      const loading = pdfjs.getDocument({
+        data: new Uint8Array(bytes),
+        useSystemFonts: true,
+        disableFontFace: true,
+        verbosity: 0,
+      });
+      const doc = await loading.promise;
+      try {
+        const parts = [];
+        for (let pageNo = 1; pageNo <= Math.min(doc.numPages, 15); pageNo++) {
+          const page = await doc.getPage(pageNo);
+          const content = await page.getTextContent();
+          parts.push(
+            content.items.map((item) => ("str" in item ? item.str : "")).join(" "),
+          );
+        }
+        text = parts.join("\n").trim();
+        ocrMethod = text ? "pdfjs-text" : "pdf-metadata";
+      } finally {
+        await loading.destroy();
       }
-      text = parts.join("\n").trim();
-      ocrMethod = "pdfjs-text";
-    } finally {
-      await loading.destroy();
+    } catch {
+      // Fallback gracefully if a PDF uses unsupported encoding/encryption so SHA-256 sealing still succeeds
+      text = "";
+      ocrMethod = "pdf-metadata";
     }
   } else {
     const worker = await createWorker("eng");
@@ -134,7 +191,7 @@ export async function ingestDocumentForRag({
         : `${Math.ceil(bytes.length / 1024)} KB`,
     sha256,
     category,
-    note: note || undefined,
+    ...(note ? { note } : {}),
     uploadedAt,
     ocrMethod: extraction.ocrMethod,
     extractedTextPreview: extraction.text.slice(0, 400),

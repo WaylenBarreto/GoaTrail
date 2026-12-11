@@ -30,6 +30,14 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.token.email_verified == true;
       allow write: if false;
     }
+    match /portalAlerts/{alertId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
+    match /portalNotifications/{notifId} {
+      allow read: if request.auth != null && request.auth.token.email_verified == true;
+      allow write: if false;
+    }
     match /users/{uid} {
       allow read: if request.auth != null && (request.auth.uid == uid || request.auth.token.email_verified == true);
       allow write: if false;

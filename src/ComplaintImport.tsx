@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { validateUploadedFile } from "./utils/fileValidation";
 type Entry = {
   ack: string;
   description: string;
@@ -17,7 +18,11 @@ export default function ComplaintImport({
     setRows([]);
     setBusy(true);
     try {
-      if (file.size > 5_000_000) throw Error("Maximum import size is 5 MB.");
+      const checkRes = await validateUploadedFile(file, {
+        allowed: ["csv", "pdf", "png", "jpeg"],
+        maxBytes: 5_000_000,
+      });
+      if (!checkRes.valid) throw Error(checkRes.error || "Invalid import file.");
       if (file.name.toLowerCase().endsWith(".csv")) {
         const { default: parser } = await import("papaparse");
         const result = parser.parse<Entry>(await file.text(), {

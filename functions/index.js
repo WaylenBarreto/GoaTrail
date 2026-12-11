@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { createHash } from "node:crypto";
 import { ChatGroq } from "@langchain/groq";
@@ -8,6 +8,7 @@ import {
   syncComplaintToNeo4j,
   getFraudGraphFromNeo4j,
   linkCampaignPatternsFromNeo4j,
+  syncSuspectDomainToNeo4j,
 } from "./neo4jGraph.js";
 import {
   ingestDocumentForRag,
@@ -1859,6 +1860,226 @@ export const getNeo4jFraudGraph = onCall(async (req) => {
 });
 
 const portalCampaigns = db.collection("portalCampaigns");
+const portalAlerts = db.collection("portalAlerts");
+const portalNotifications = db.collection("portalNotifications");
+
+async function emitNotification(caseId, recipient, channel, title, message) {
+  const id = `NOTIF-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  await portalNotifications.doc(id).set({
+    id,
+    caseId,
+    recipient: recipient || "Citizen",
+    channel: channel || "SMS + Email",
+    title,
+    message,
+    timestamp: istNowLabel(),
+    createdAtMs: Date.now(),
+    status: "Delivered",
+  });
+}
+
+async function checkRepeatOffenderAlert(caseId, identifiers = []) {
+  const cleanIds = [...new Set(identifiers.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))];
+  if (cleanIds.length === 0) return;
+  const snap = await portalComplaints.limit(100).get();
+  for (const ident of cleanIds) {
+    const matchedCases = snap.docs
+      .map((d) => d.data())
+      .filter((c) => c.id !== caseId)
+      .filter((c) => {
+        const sus = String(c.suspectIdentifier || "").toLowerCase();
+        const evIds = (c.evidence || []).flatMap((e) => e.extractedIdentifiers || []).map((x) => String(x).toLowerCase());
+        return sus === ident || evIds.includes(ident);
+      })
+      .map((c) => c.id);
+    if (matchedCases.length > 0) {
+      const alertId = `ALT-${hash(`${caseId}:${ident}`).slice(0, 12)}`;
+      await portalAlerts.doc(alertId).set({
+        id: alertId,
+        caseId,
+        identifier: ident,
+        matchedCaseIds: matchedCases,
+        severity: "Critical",
+        message: `Repeat-offender match: ${ident} in ${caseId} also appears in ${matchedCases.join(", ")}.`,
+        timestamp: istNowLabel(),
+        createdAtMs: Date.now(),
+        acknowledged: false,
+      });
+    }
+  }
+}
+
+export const analyzeSuspectUrl = onCall(async (req) => {
+  actor(req);
+  const rawUrl = field(req.data?.url, 500);
+  const caseId = optionalField(req.data?.caseId, 80);
+
+  let parsedHost = rawUrl;
+  let protocol = "unknown";
+  try {
+    const u = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
+    parsedHost = u.hostname.toLowerCase();
+    protocol = u.protocol;
+  } catch {
+    parsedHost = rawUrl.toLowerCase().split("/")[0];
+  }
+
+  const indicators = [];
+  let score = 15;
+  if (/\.(xyz|top|tk|ml|ga|cf|icu|buzz|click|work)$/i.test(parsedHost)) {
+    score += 30;
+    indicators.push("High-risk disposable TLD");
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(parsedHost)) {
+    score += 35;
+    indicators.push("Direct IP literal host");
+  }
+  if (/\.apk(\?|$)/i.test(rawUrl)) {
+    score += 35;
+    indicators.push("Direct Android APK payload link");
+  }
+  if (/(kyc|verify|refund|hdfc|sbi|icici|axis|upi|npci|villa|booking|customs)/i.test(rawUrl)) {
+    score += 25;
+    indicators.push("Brand / financial impersonation keywords");
+  }
+  if (protocol === "http:") {
+    score += 15;
+    indicators.push("Unencrypted HTTP transport");
+  }
+  const riskScore = Math.min(99, score);
+  const riskLabel = riskScore >= 70 ? "High-Risk Phishing" : riskScore >= 40 ? "Suspicious" : "Low Risk";
+
+  if (caseId) {
+    await portalComplaints.doc(caseId).update({
+      urlAnalysis: {
+        url: rawUrl,
+        domain: parsedHost,
+        riskScore,
+        riskLabel,
+        indicators,
+        analyzedAt: istNowLabel(),
+      },
+      lastUpdated: istDateLabel(),
+    }).catch(() => null);
+    await syncSuspectDomainToNeo4j(caseId, parsedHost, riskScore, riskLabel).catch(() => null);
+  }
+
+  return { url: rawUrl, domain: parsedHost, riskScore, riskLabel, indicators };
+});
+
+export const intakeWebhook = onRequest(async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+  const p = req.body || {};
+  const source = String(p.source || "1930 Helpline").slice(0, 60);
+  const senderPhone = String(p.senderPhone || "+91 98220-00000").slice(0, 40);
+  const text = String(p.text || "").trim().slice(0, 4000);
+  if (!text) {
+    res.status(400).json({ error: "Message text is required." });
+    return;
+  }
+  const amountMatch = text.match(/(?:rs\.?|inr|₹)\s*([\d,]+)/i);
+  const amount = Number(p.amountInr) || (amountMatch ? Number(amountMatch[1].replace(/,/g, "")) : 25000);
+  const identMatch = text.match(/[\w.-]+@[\w.-]+|\b[6-9]\d{9}\b|https?:\/\/\S+/i);
+  const suspectIdentifier = String(p.suspectIdentifier || identMatch?.[0] || "unverified-webhook@upi");
+  const caseId = `GT-${new Date().getFullYear()}-${String(Math.floor(500 + Math.random() * 499))}`;
+  const rawHash = `sha256:${hash(text)}`;
+  const nowIst = istNowLabel();
+
+  const record = {
+    id: caseId,
+    ownerUid: "webhook-intake",
+    createdAtMs: Date.now(),
+    victimName: String(p.victimName || `${source} Caller`).slice(0, 80),
+    location: String(p.location || "Goa (Webhook Intake)").slice(0, 80),
+    maskedPhone: senderPhone,
+    fraudType: String(p.fraudType || `${source} Reported Fraud`).slice(0, 100),
+    title: text.slice(0, 140),
+    assignedStation: "Panaji Cyber Crime Police Station",
+    stationShort: "Panaji PS",
+    investigatorName: "Insp. R. Kulkarni",
+    priority: amount >= 50000 ? "High" : "Medium",
+    bankName: String(p.bankName || "HDFC Bank"),
+    bankShort: "HDFC",
+    maskedAccount: "Pending Nodal Trace",
+    utrReference: String(p.utrReference || `WH-${Date.now().toString().slice(-6)}`),
+    inboundChannel: source,
+    suspectIdentifier,
+    outboundHop: "Pending Bank Trace",
+    reportedAmount: amount,
+    frozenAmount: 0,
+    recoveredAmount: 0,
+    statusLabel: `${source} Intake Logged`,
+    statusPrimaryBadge: "Submitted",
+    lastUpdated: "Just now",
+    bankRequestId: `BNK-${Math.floor(9500 + Math.random() * 499)}`,
+    bankRequestTimestamp: nowIst,
+    freezeStatus: "Pending Ack",
+    freezeFormOption: "Under Verification",
+    lienReference: "",
+    acknowledged: false,
+    timeline: [
+      {
+        stepNumber: 1,
+        title: `${source} Webhook Intake`,
+        description: `Auto-ingested from ${source} (${rawHash.slice(0, 18)}…).`,
+        state: "Completed",
+      },
+    ],
+    evidence: [],
+    updates: [],
+  };
+
+  await portalComplaints.doc(caseId).set(record);
+  await syncComplaintToNeo4j(record).catch(() => null);
+  await checkRepeatOffenderAlert(caseId, [suspectIdentifier]);
+  await emitNotification(caseId, senderPhone, "SMS + WhatsApp", "Complaint Registered", `${caseId} registered via ${source}.`);
+  res.status(200).json({ ok: true, caseId, sha256: rawHash, suspectIdentifier });
+});
+
+export const bankWebhook = onRequest(async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+  const p = req.body || {};
+  const caseId = String(p.caseId || "").trim();
+  if (!caseId) {
+    res.status(400).json({ error: "caseId is required." });
+    return;
+  }
+  const snap = await portalComplaints.doc(caseId).get();
+  if (!snap.exists) {
+    res.status(404).json({ error: "Complaint not found." });
+    return;
+  }
+  const c = snap.data();
+  const frozenAmount = Number(p.frozenAmount ?? c.reportedAmount);
+  const lienReference = String(p.lienReference || `LIEN-API-${Date.now().toString().slice(-5)}`);
+  const freezeStatus = String(p.freezeStatus || "Full Fund Freeze Recorded");
+  const ts = istNowLabel();
+
+  await portalComplaints.doc(caseId).update({
+    acknowledged: true,
+    frozenAmount,
+    freezeStatus,
+    lienReference,
+    statusLabel: freezeStatus,
+    lastUpdated: istDateLabel(),
+  });
+  await portalBankLogs.doc(`LOG-${Date.now()}`).set({
+    id: `LOG-${Date.now()}`,
+    createdAtMs: Date.now(),
+    caseId,
+    bankAccount: `${c.bankShort} · ${c.maskedAccount}`,
+    timestamp: ts,
+    summary: `Bank API Webhook: ${freezeStatus} (${lienReference}) · ₹${frozenAmount.toLocaleString("en-IN")}`,
+  });
+  await emitNotification(caseId, c.maskedPhone, "SMS + Email", "Bank Lien Confirmed", `${freezeStatus} (${lienReference}) for ₹${frozenAmount.toLocaleString("en-IN")}.`);
+  res.status(200).json({ ok: true, caseId, lienReference, freezeStatus });
+});
 
 export const linkFraudCampaigns = onCall(async (req) => {
   actor(req);
@@ -2202,31 +2423,39 @@ export const portalAction = onCall(async (req) => {
     const fileBase64 = optionalField(p.fileBase64, 3000000);
 
     let item;
-    if (fileBase64) {
-      const bytes = Buffer.from(fileBase64, "base64");
-      check(bytes.length > 0 && bytes.length <= 2000000, "File must be under 2 MB.");
-      const ingested = await ingestDocumentForRag({
-        db,
-        caseId,
-        fileName,
-        category,
-        note,
-        uploadedAt,
-        bytes,
-      });
-      item = ingested.evidenceItem;
-    } else {
-      const textBytes = Buffer.from(note || fileName, "utf8");
-      const ingested = await ingestDocumentForRag({
-        db,
-        caseId,
-        fileName: fileName.toLowerCase().endsWith(".txt") ? fileName : `${fileName}.txt`,
-        category,
-        note,
-        uploadedAt,
-        bytes: textBytes,
-      });
-      item = { ...ingested.evidenceItem, fileName };
+    try {
+      if (fileBase64) {
+        const bytes = Buffer.from(fileBase64, "base64");
+        check(bytes.length > 0 && bytes.length <= 2000000, "File must be under 2 MB.");
+        const ingested = await ingestDocumentForRag({
+          db,
+          caseId,
+          fileName,
+          category,
+          note,
+          uploadedAt,
+          bytes,
+        });
+        item = ingested.evidenceItem;
+      } else {
+        const textBytes = Buffer.from(note || fileName, "utf8");
+        const ingested = await ingestDocumentForRag({
+          db,
+          caseId,
+          fileName: fileName.toLowerCase().endsWith(".txt") ? fileName : `${fileName}.txt`,
+          category,
+          note,
+          uploadedAt,
+          bytes: textBytes,
+        });
+        item = { ...ingested.evidenceItem, fileName };
+      }
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError(
+        "invalid-argument",
+        err instanceof Error ? err.message : "Invalid or unsupported evidence file.",
+      );
     }
 
     await db.runTransaction(async (tx) => {
@@ -2248,7 +2477,20 @@ export const portalAction = onCall(async (req) => {
         ],
       });
     });
+    await checkRepeatOffenderAlert(caseId, item.extractedIdentifiers || []).catch(() => null);
     return { ok: true, evidence: item };
+  }
+
+  if (action === "escalateSla") {
+    const ts = istNowLabel();
+    await caseRef.update({
+      priority: "High",
+      slaEscalated: true,
+      statusLabel: "Golden Hour SLA Escalated",
+      lastUpdated: ts,
+    });
+    await emitNotification(caseId, "Nodal Desk", "SMS + Email", "SLA Escalated", `${caseId} escalated due to Golden Hour SLA breach.`).catch(() => null);
+    return { ok: true };
   }
 
   if (action === "addInfo") {

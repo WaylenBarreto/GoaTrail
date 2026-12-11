@@ -9,6 +9,8 @@ import {
   Neo4jGraphData,
   PortalView,
   RagQueryResult,
+  RepeatOffenderAlert,
+  UrlAnalysisResult,
 } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
 import {
@@ -40,6 +42,9 @@ interface InvestigatorPortalViewProps {
     syncFirst?: boolean
   ) => Promise<Neo4jGraphData>;
   onRunCampaignLinker?: (withAiBrief?: boolean) => Promise<CampaignLinkerResponse>;
+  alerts?: RepeatOffenderAlert[];
+  onAnalyzeSuspectUrl?: (url: string, caseId?: string) => Promise<UrlAnalysisResult>;
+  onEscalateSla?: (caseId: string) => void | Promise<void>;
 }
 
 type PriorityFilter = 'All' | 'High' | 'Medium' | 'Standard';
@@ -53,6 +58,9 @@ export function InvestigatorPortalView({
   onQueryRag,
   onFetchNeo4jGraph,
   onRunCampaignLinker,
+  alerts = [],
+  onAnalyzeSuspectUrl,
+  onEscalateSla,
 }: InvestigatorPortalViewProps) {
   const { isDark } = useTheme();
   const specular = getSpecularColors(isDark, 0.06);
@@ -80,6 +88,9 @@ export function InvestigatorPortalView({
   const [ragBusy, setRagBusy] = useState(false);
   const [ragResult, setRagResult] = useState<RagQueryResult | null>(null);
   const [ragError, setRagError] = useState<string | null>(null);
+  const [urlInput, setUrlInput] = useState('');
+  const [urlBusy, setUrlBusy] = useState(false);
+  const [urlResult, setUrlResult] = useState<UrlAnalysisResult | null>(null);
 
   useEffect(() => {
     if (!onFetchNeo4jGraph) return;
@@ -99,7 +110,58 @@ export function InvestigatorPortalView({
       .finally(() => {
         if (active) setNeoBusy(false);
       });
-    return () => {
+    const handleAnalyzeUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAnalyzeSuspectUrl || !urlInput.trim() || urlBusy) return;
+    setUrlBusy(true);
+    try {
+      const res = await onAnalyzeSuspectUrl(urlInput.trim(), selected.id);
+      setUrlResult(res);
+    } finally {
+      setUrlBusy(false);
+    }
+  };
+
+  const handleDownloadDossier = () => {
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      platform: 'GoaTrail Cyber Crime Investigation Command',
+      caseId: selected.id,
+      title: selected.title,
+      complainant: { name: selected.victimName, location: selected.location, phone: selected.maskedPhone },
+      station: selected.assignedStation,
+      investigator: selected.investigatorName,
+      financials: {
+        reportedAmountInr: selected.reportedAmount,
+        frozenAmountInr: selected.frozenAmount,
+        recoveredAmountInr: selected.recoveredAmount,
+        bank: selected.bankName,
+        utrReference: selected.utrReference,
+        suspectIdentifier: selected.suspectIdentifier,
+        outboundHop: selected.outboundHop,
+        lienReference: selected.lienReference || 'Pending',
+      },
+      evidenceChainOfCustody: selected.evidence.map((e) => ({
+        fileName: e.fileName,
+        category: e.category,
+        sha256: e.sha256,
+        uploadedAt: e.uploadedAt,
+        extractedIdentifiers: e.extractedIdentifiers || [],
+      })),
+      timeline: selected.timeline,
+      aiTriage: selected.groqAnalysis || null,
+      urlAnalysis: selected.urlAnalysis || urlResult || null,
+    };
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selected.id}-court-dossier.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return () => {
       active = false;
     };
   }, [complaints.length, onFetchNeo4jGraph]);
@@ -296,6 +358,57 @@ export function InvestigatorPortalView({
     }
   };
 
+  const handleAnalyzeUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAnalyzeSuspectUrl || !urlInput.trim() || urlBusy) return;
+    setUrlBusy(true);
+    try {
+      const res = await onAnalyzeSuspectUrl(urlInput.trim(), selected.id);
+      setUrlResult(res);
+    } finally {
+      setUrlBusy(false);
+    }
+  };
+
+  const handleDownloadDossier = () => {
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      platform: 'GoaTrail Cyber Crime Investigation Command',
+      caseId: selected.id,
+      title: selected.title,
+      complainant: { name: selected.victimName, location: selected.location, phone: selected.maskedPhone },
+      station: selected.assignedStation,
+      investigator: selected.investigatorName,
+      financials: {
+        reportedAmountInr: selected.reportedAmount,
+        frozenAmountInr: selected.frozenAmount,
+        recoveredAmountInr: selected.recoveredAmount,
+        bank: selected.bankName,
+        utrReference: selected.utrReference,
+        suspectIdentifier: selected.suspectIdentifier,
+        outboundHop: selected.outboundHop,
+        lienReference: selected.lienReference || 'Pending',
+      },
+      evidenceChainOfCustody: selected.evidence.map((e) => ({
+        fileName: e.fileName,
+        category: e.category,
+        sha256: e.sha256,
+        uploadedAt: e.uploadedAt,
+        extractedIdentifiers: e.extractedIdentifiers || [],
+      })),
+      timeline: selected.timeline,
+      aiTriage: selected.groqAnalysis || null,
+      urlAnalysis: selected.urlAnalysis || urlResult || null,
+    };
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selected.id}-court-dossier.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="min-h-screen relative flex flex-col bg-dark-surface text-dark-on-surface">
       <SilkShaderCanvas variant="fixed" />
@@ -417,6 +530,26 @@ export function InvestigatorPortalView({
             </span>
           </article>
         </section>
+
+        {/* Real-Time Repeat-Offender Alert Banner */}
+        {alerts.length > 0 && (
+          <div
+            role="alert"
+            className="rounded-md bg-red-500/10 border border-red-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-red-600 text-white font-mono text-[10px] font-bold">
+                REPEAT OFFENDER ALERT
+              </span>
+              <span className="font-body text-dark-on-surface">
+                {alerts[0].message}
+              </span>
+            </div>
+            <span className="font-mono text-dark-on-surface-variant">
+              {alerts.length} active alert{alerts.length === 1 ? '' : 's'}
+            </span>
+          </div>
+        )}
 
         {/* Full-Width Interactive Fraud Network Graph + Details & Workflow */}
         <article
@@ -549,7 +682,58 @@ export function InvestigatorPortalView({
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-sm">
                 {campaigns.map((camp) => {
                   const isActiveCamp = activeCampaignId === camp.id;
-                  return (
+                  const handleAnalyzeUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAnalyzeSuspectUrl || !urlInput.trim() || urlBusy) return;
+    setUrlBusy(true);
+    try {
+      const res = await onAnalyzeSuspectUrl(urlInput.trim(), selected.id);
+      setUrlResult(res);
+    } finally {
+      setUrlBusy(false);
+    }
+  };
+
+  const handleDownloadDossier = () => {
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      platform: 'GoaTrail Cyber Crime Investigation Command',
+      caseId: selected.id,
+      title: selected.title,
+      complainant: { name: selected.victimName, location: selected.location, phone: selected.maskedPhone },
+      station: selected.assignedStation,
+      investigator: selected.investigatorName,
+      financials: {
+        reportedAmountInr: selected.reportedAmount,
+        frozenAmountInr: selected.frozenAmount,
+        recoveredAmountInr: selected.recoveredAmount,
+        bank: selected.bankName,
+        utrReference: selected.utrReference,
+        suspectIdentifier: selected.suspectIdentifier,
+        outboundHop: selected.outboundHop,
+        lienReference: selected.lienReference || 'Pending',
+      },
+      evidenceChainOfCustody: selected.evidence.map((e) => ({
+        fileName: e.fileName,
+        category: e.category,
+        sha256: e.sha256,
+        uploadedAt: e.uploadedAt,
+        extractedIdentifiers: e.extractedIdentifiers || [],
+      })),
+      timeline: selected.timeline,
+      aiTriage: selected.groqAnalysis || null,
+      urlAnalysis: selected.urlAnalysis || urlResult || null,
+    };
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selected.id}-court-dossier.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
                     <button
                       key={camp.id}
                       type="button"
@@ -606,7 +790,58 @@ export function InvestigatorPortalView({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
               {clusters.map((cluster) => {
                 const isActiveCluster = activeClusterId === cluster.id;
-                return (
+                const handleAnalyzeUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAnalyzeSuspectUrl || !urlInput.trim() || urlBusy) return;
+    setUrlBusy(true);
+    try {
+      const res = await onAnalyzeSuspectUrl(urlInput.trim(), selected.id);
+      setUrlResult(res);
+    } finally {
+      setUrlBusy(false);
+    }
+  };
+
+  const handleDownloadDossier = () => {
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      platform: 'GoaTrail Cyber Crime Investigation Command',
+      caseId: selected.id,
+      title: selected.title,
+      complainant: { name: selected.victimName, location: selected.location, phone: selected.maskedPhone },
+      station: selected.assignedStation,
+      investigator: selected.investigatorName,
+      financials: {
+        reportedAmountInr: selected.reportedAmount,
+        frozenAmountInr: selected.frozenAmount,
+        recoveredAmountInr: selected.recoveredAmount,
+        bank: selected.bankName,
+        utrReference: selected.utrReference,
+        suspectIdentifier: selected.suspectIdentifier,
+        outboundHop: selected.outboundHop,
+        lienReference: selected.lienReference || 'Pending',
+      },
+      evidenceChainOfCustody: selected.evidence.map((e) => ({
+        fileName: e.fileName,
+        category: e.category,
+        sha256: e.sha256,
+        uploadedAt: e.uploadedAt,
+        extractedIdentifiers: e.extractedIdentifiers || [],
+      })),
+      timeline: selected.timeline,
+      aiTriage: selected.groqAnalysis || null,
+      urlAnalysis: selected.urlAnalysis || urlResult || null,
+    };
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selected.id}-court-dossier.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
                   <button
                     key={cluster.id}
                     type="button"
@@ -818,7 +1053,58 @@ export function InvestigatorPortalView({
                 ) : (
                   filteredComplaints.map((item) => {
                     const isSelected = item.id === selected.id;
-                    return (
+                    const handleAnalyzeUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAnalyzeSuspectUrl || !urlInput.trim() || urlBusy) return;
+    setUrlBusy(true);
+    try {
+      const res = await onAnalyzeSuspectUrl(urlInput.trim(), selected.id);
+      setUrlResult(res);
+    } finally {
+      setUrlBusy(false);
+    }
+  };
+
+  const handleDownloadDossier = () => {
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      platform: 'GoaTrail Cyber Crime Investigation Command',
+      caseId: selected.id,
+      title: selected.title,
+      complainant: { name: selected.victimName, location: selected.location, phone: selected.maskedPhone },
+      station: selected.assignedStation,
+      investigator: selected.investigatorName,
+      financials: {
+        reportedAmountInr: selected.reportedAmount,
+        frozenAmountInr: selected.frozenAmount,
+        recoveredAmountInr: selected.recoveredAmount,
+        bank: selected.bankName,
+        utrReference: selected.utrReference,
+        suspectIdentifier: selected.suspectIdentifier,
+        outboundHop: selected.outboundHop,
+        lienReference: selected.lienReference || 'Pending',
+      },
+      evidenceChainOfCustody: selected.evidence.map((e) => ({
+        fileName: e.fileName,
+        category: e.category,
+        sha256: e.sha256,
+        uploadedAt: e.uploadedAt,
+        extractedIdentifiers: e.extractedIdentifiers || [],
+      })),
+      timeline: selected.timeline,
+      aiTriage: selected.groqAnalysis || null,
+      urlAnalysis: selected.urlAnalysis || urlResult || null,
+    };
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selected.id}-court-dossier.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
                       <button
                         key={`mob-inv-${item.id}`}
                         type="button"
@@ -882,7 +1168,58 @@ export function InvestigatorPortalView({
                     ) : (
                       filteredComplaints.map((item) => {
                         const isSelected = item.id === selected.id;
-                        return (
+                        const handleAnalyzeUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAnalyzeSuspectUrl || !urlInput.trim() || urlBusy) return;
+    setUrlBusy(true);
+    try {
+      const res = await onAnalyzeSuspectUrl(urlInput.trim(), selected.id);
+      setUrlResult(res);
+    } finally {
+      setUrlBusy(false);
+    }
+  };
+
+  const handleDownloadDossier = () => {
+    const dossier = {
+      generatedAt: new Date().toISOString(),
+      platform: 'GoaTrail Cyber Crime Investigation Command',
+      caseId: selected.id,
+      title: selected.title,
+      complainant: { name: selected.victimName, location: selected.location, phone: selected.maskedPhone },
+      station: selected.assignedStation,
+      investigator: selected.investigatorName,
+      financials: {
+        reportedAmountInr: selected.reportedAmount,
+        frozenAmountInr: selected.frozenAmount,
+        recoveredAmountInr: selected.recoveredAmount,
+        bank: selected.bankName,
+        utrReference: selected.utrReference,
+        suspectIdentifier: selected.suspectIdentifier,
+        outboundHop: selected.outboundHop,
+        lienReference: selected.lienReference || 'Pending',
+      },
+      evidenceChainOfCustody: selected.evidence.map((e) => ({
+        fileName: e.fileName,
+        category: e.category,
+        sha256: e.sha256,
+        uploadedAt: e.uploadedAt,
+        extractedIdentifiers: e.extractedIdentifiers || [],
+      })),
+      timeline: selected.timeline,
+      aiTriage: selected.groqAnalysis || null,
+      urlAnalysis: selected.urlAnalysis || urlResult || null,
+    };
+    const blob = new Blob([JSON.stringify(dossier, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selected.id}-court-dossier.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
                           <tr
                             key={item.id}
                             onClick={() => handleSelectCase(item.id)}
@@ -1092,7 +1429,72 @@ export function InvestigatorPortalView({
                       Send Bank Directive
                     </button>
                   </div>
+
+                  {/* Golden Hour SLA + Court-Ready Case Dossier */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-dark-outline-variant/60 text-xs">
+                    <button
+                      type="button"
+                      onClick={handleDownloadDossier}
+                      className="px-3 py-1.5 rounded border border-dark-outline-variant bg-dark-surface-container text-dark-on-surface hover:border-dark-primary font-label cursor-pointer"
+                    >
+                      Export Court Dossier
+                    </button>
+                    {onEscalateSla && !selected.acknowledged && (
+                      <button
+                        type="button"
+                        onClick={() => void onEscalateSla(selected.id)}
+                        className="px-3 py-1.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-400 font-label cursor-pointer"
+                      >
+                        {selected.slaEscalated ? 'SLA Escalated' : 'Escalate Golden Hour SLA'}
+                      </button>
+                    )}
+                  </div>
                 </form>
+
+                {/* Suspect URL / Phishing Domain & APK Analyzer */}
+                {onAnalyzeSuspectUrl && (
+                  <form
+                    onSubmit={handleAnalyzeUrl}
+                    className="flex flex-col gap-2 pt-gutter-md border-t border-dark-outline-variant"
+                  >
+                    <span className="font-label text-label-lg text-dark-on-surface">
+                      Suspect URL / APK Analyzer
+                    </span>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={urlInput}
+                        onChange={(e) => setUrlInput(e.target.value)}
+                        placeholder="https://goa-villa-kyc.xyz or app-update.apk"
+                        className="flex-1 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-3 py-2 text-xs text-dark-on-surface focus:border-dark-primary focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={urlBusy || !urlInput.trim()}
+                        className="px-3 py-2 rounded bg-dark-surface-container-high border border-dark-outline-variant text-xs font-label text-dark-on-surface disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        {urlBusy ? 'Scanning…' : 'Scan'}
+                      </button>
+                    </div>
+                    {(urlResult || selected.urlAnalysis) && (
+                      <div className="rounded bg-dark-surface-container border border-dark-outline-variant p-2.5 text-xs flex flex-col gap-1">
+                        <div className="flex items-center justify-between font-mono">
+                          <span className="text-dark-primary">
+                            {(urlResult || selected.urlAnalysis)?.domain}
+                          </span>
+                          <span className="text-red-400 font-semibold">
+                            {(urlResult || selected.urlAnalysis)?.riskLabel} ({(urlResult || selected.urlAnalysis)?.riskScore}/100)
+                          </span>
+                        </div>
+                        {((urlResult || selected.urlAnalysis)?.indicators || []).length > 0 && (
+                          <span className="text-dark-on-surface-variant">
+                            Signals: {(urlResult || selected.urlAnalysis)?.indicators.join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </form>
+                )}
 
                 {onQueryRag && (
                   <form
