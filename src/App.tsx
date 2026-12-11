@@ -11,7 +11,9 @@ import {
   ReportFraudModal,
   RequestHistoryModal,
 } from './components/Modals';
+import { TopTaskBar } from './components/TopTaskBar';
 import { VictimPortalView } from './components/VictimPortalView';
+import { ThemeProvider } from './context/ThemeContext';
 import { INITIAL_BANK_LOGS, INITIAL_COMPLAINTS } from './data/initialData';
 import {
   BankComplianceEntry,
@@ -448,8 +450,20 @@ export default function App() {
     setActiveCaseId('CS-2026-00142');
   };
 
+  const activeComplaint =
+    complaints.find((c) => c.id === activeCaseId) ?? complaints[0];
+
   return (
-    <MotionConfig reducedMotion="user">
+    <ThemeProvider>
+      <MotionConfig reducedMotion="user">
+      <TopTaskBar
+        activePortal={portal}
+        activeComplaint={activeComplaint}
+        onNavigatePortal={(p) => handleNavigatePortal(p)}
+        onOpenLogin={() => setShowLoginModal(true)}
+        onOpenReportModal={() => setShowReportModal(true)}
+      />
+
       <AnimatePresence mode="wait">
         <motion.div
           key={portal}
@@ -474,8 +488,6 @@ export default function App() {
               activeCaseId={activeCaseId}
               onSelectCase={setActiveCaseId}
               onNavigatePortal={(p) => handleNavigatePortal(p)}
-              onOpenLogin={() => setShowLoginModal(true)}
-              onOpenReportModal={() => setShowReportModal(true)}
               onOpenAdditionalInfo={(id) => setAdditionalInfoCaseId(id)}
               onAddEvidence={handleAddEvidence}
               onMarkUpdatesRead={handleMarkUpdatesRead}
@@ -486,7 +498,6 @@ export default function App() {
             <InvestigatorPortalView
               complaints={complaints}
               onNavigatePortal={handleNavigatePortal}
-              onOpenLogin={() => setShowLoginModal(true)}
               onUpdatePriority={handleUpdatePriority}
               onDispatchBankDirective={handleDispatchBankDirective}
             />
@@ -497,7 +508,6 @@ export default function App() {
               complaints={complaints}
               bankLogs={bankLogs}
               onNavigatePortal={(p) => handleNavigatePortal(p)}
-              onOpenLogin={() => setShowLoginModal(true)}
               onOpenRequestHistory={() => setShowRequestHistory(true)}
               onAcknowledgeRequest={handleAcknowledgeRequest}
               onSubmitBankResponse={handleSubmitBankResponse}
@@ -509,7 +519,6 @@ export default function App() {
               complaints={complaints}
               bankLogs={bankLogs}
               onNavigatePortal={handleNavigatePortal}
-              onOpenLogin={() => setShowLoginModal(true)}
               onResetDemo={handleResetDemo}
             />
           )}
@@ -556,6 +565,7 @@ export default function App() {
           />
         )}
       </AnimatePresence>
-    </MotionConfig>
+      </MotionConfig>
+    </ThemeProvider>
   );
 }

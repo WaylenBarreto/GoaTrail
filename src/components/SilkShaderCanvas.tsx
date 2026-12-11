@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTheme } from '../context/ThemeContext';
 
 interface SilkShaderCanvasProps {
   variant: 'hero' | 'fixed';
@@ -163,8 +164,25 @@ const UNIFORMS = {
   timeScale: 0.309,
 };
 
+const LIGHT_SILK_COLORS = [
+  [1.0, 1.0, 1.0],
+  [0.34, 0.34, 0.36],
+  [1.0, 1.0, 1.0],
+  [0.34, 0.34, 0.36],
+  [0.34, 0.34, 0.36],
+  [0.34, 0.34, 0.36],
+  [0.34, 0.34, 0.36],
+  [0.34, 0.34, 0.36],
+];
+
 export function SilkShaderCanvas({ variant }: SilkShaderCanvasProps) {
+  const { isDark } = useTheme();
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const shaderHandleRef = useRef<{
+    applyTheme: (dark: boolean) => void;
+  } | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -215,27 +233,35 @@ export function SilkShaderCanvas({ variant }: SilkShaderCanvasProps) {
       cursor: gl.getUniformLocation(program, 'u_cursor'),
     };
 
-    gl.uniform3fv(uni.colors, new Float32Array(UNIFORMS.colors.flat()));
+    const applyThemeUniforms = (dark: boolean) => {
+      const colors = dark ? UNIFORMS.colors : LIGHT_SILK_COLORS;
+      const contrast = dark ? UNIFORMS.contrast : 1.12;
+      const brightness = dark ? UNIFORMS.brightness : 0.08;
+      const grain = dark ? UNIFORMS.grain : 0.08;
+      gl.uniform3fv(uni.colors, new Float32Array(colors.flat()));
+      gl.uniform4f(
+        uni.surface,
+        UNIFORMS.detail,
+        contrast,
+        brightness,
+        UNIFORMS.saturation
+      );
+      gl.uniform4f(
+        uni.finish,
+        UNIFORMS.hue,
+        UNIFORMS.vignette,
+        UNIFORMS.blur,
+        grain
+      );
+    };
+
+    applyThemeUniforms(isDarkRef.current);
     gl.uniform4f(
       uni.shape,
       UNIFORMS.scale,
       UNIFORMS.intensity,
       UNIFORMS.paramA,
       UNIFORMS.warp
-    );
-    gl.uniform4f(
-      uni.surface,
-      UNIFORMS.detail,
-      UNIFORMS.contrast,
-      UNIFORMS.brightness,
-      UNIFORMS.saturation
-    );
-    gl.uniform4f(
-      uni.finish,
-      UNIFORMS.hue,
-      UNIFORMS.vignette,
-      UNIFORMS.blur,
-      UNIFORMS.grain
     );
     gl.uniform4f(
       uni.transform,
@@ -311,12 +337,24 @@ export function SilkShaderCanvas({ variant }: SilkShaderCanvasProps) {
       }
     };
 
+    shaderHandleRef.current = {
+      applyTheme: (dark: boolean) => {
+        if (disposed) return;
+        applyThemeUniforms(dark);
+        if (raf === 0) {
+          lastNow = performance.now();
+          raf = requestAnimationFrame(render);
+        }
+      },
+    };
+
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibilityChange);
     raf = requestAnimationFrame(render);
 
     return () => {
       disposed = true;
+      shaderHandleRef.current = null;
       if (raf) cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -324,6 +362,10 @@ export function SilkShaderCanvas({ variant }: SilkShaderCanvasProps) {
       gl.deleteProgram(program);
     };
   }, []);
+
+  useEffect(() => {
+    shaderHandleRef.current?.applyTheme(isDark);
+  }, [isDark]);
 
   return (
     <canvas

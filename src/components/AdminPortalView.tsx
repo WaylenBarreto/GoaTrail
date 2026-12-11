@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
+import { getSpecularColors, useTheme } from '../context/ThemeContext';
 import {
   BankComplianceEntry,
   ComplaintRecord,
@@ -7,6 +8,7 @@ import {
 } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
 import { LIST_ITEM_ANIMATE, SPRING_INDICATOR } from '../utils/motion';
+import { BrandLogo } from './BrandLogo';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
 import { SpecularButton } from './SpecularButton';
 
@@ -14,7 +16,6 @@ interface AdminPortalViewProps {
   complaints: ComplaintRecord[];
   bankLogs: BankComplianceEntry[];
   onNavigatePortal: (portal: PortalView, caseId?: string) => void;
-  onOpenLogin: () => void;
   onResetDemo: () => void;
 }
 
@@ -61,9 +62,11 @@ export function AdminPortalView({
   complaints,
   bankLogs,
   onNavigatePortal,
-  onOpenLogin,
   onResetDemo,
 }: AdminPortalViewProps) {
+  const { isDark } = useTheme();
+  const specular = getSpecularColors(isDark, 0.06);
+
   const [activeNav, setActiveNav] = useState<
     'command' | 'institutions' | 'logs'
   >('command');
@@ -169,170 +172,70 @@ export function AdminPortalView({
         className="fixed inset-0 bg-dark-surface/60 pointer-events-none z-0"
       />
 
-      <header className="sticky top-0 z-40 border-b border-dark-outline-variant bg-dark-surface/85 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 sm:gap-gutter-md">
-          <div className="flex items-center gap-gutter-md shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('landing')}
-              className="flex items-center gap-gutter-sm rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary shrink-0 cursor-pointer"
-            >
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary">
-                <span
-                  className="material-symbols-outlined text-title-lg"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                  aria-hidden="true"
-                >
-                  shield_lock
-                </span>
-              </span>
-              <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-                GOATRAIL
-              </span>
-            </button>
-          </div>
-
-          <nav
-            aria-label="Administrator portal navigation"
-            className="hidden lg:flex items-center gap-3 xl:gap-5 shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => scrollToSection('command', 'admin-command')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'command'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Command
-              {activeNav === 'command' && (
-                <motion.span
-                  layoutId="admin-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                scrollToSection('institutions', 'admin-institutions')
-              }
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'institutions'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Institutions
-              {activeNav === 'institutions' && (
-                <motion.span
-                  layoutId="admin-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('logs', 'admin-audit-logs')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'logs'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Audit Logs
-              {activeNav === 'logs' && (
-                <motion.span
-                  layoutId="admin-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('victim')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Victim
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('investigator')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Investigator
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('bank')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Bank Portal
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-gutter-sm shrink-0">
-            <div className="hidden xl:flex flex-col items-end mr-gutter-xs max-w-[160px] shrink-0">
-              <span className="font-label text-label-lg text-dark-on-surface whitespace-nowrap truncate w-full text-right">
-                A. Naik
-              </span>
-              <span className="font-label text-label-sm text-dark-on-surface-variant whitespace-nowrap truncate w-full text-right">
-                Super Admin · Goa State Cell
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              className="cs-btn-tactile inline-flex items-center justify-center gap-1.5 px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                restart_alt
-              </span>
-              <span className="sm:hidden">Reset</span>
-              <span className="hidden sm:inline">Reset Data</span>
-            </button>
-
-            <SpecularButton
-              size="sm"
-              radius={8}
-              tint="#ffffff"
-              tintOpacity={0.07}
-              textColor="#f5f5f5"
-              lineColor="#ffffff"
-              baseColor="#525252"
-              intensity={1}
-              idleIntensity={0.35}
-              shineSize={10}
-              shineFade={34}
-              thickness={1.2}
-              glow={1}
-              followMouse
-              proximity={250}
-              onClick={onOpenLogin}
-              className="px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                swap_horiz
-              </span>
-              <span className="sm:hidden">Switch</span>
-              <span className="hidden sm:inline">Switch Portal</span>
-            </SpecularButton>
-          </div>
-        </div>
-      </header>
-
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
+        {/* In-page Workspace Section Tabs */}
+        <nav
+          aria-label="Administrator workspace sections"
+          className="flex items-center gap-5 border-b border-dark-outline-variant overflow-x-auto"
+        >
+          <button
+            type="button"
+            onClick={() => scrollToSection('command', 'admin-command')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'command'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Command
+            {activeNav === 'command' && (
+              <motion.span
+                layoutId="admin-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              scrollToSection('institutions', 'admin-institutions')
+            }
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'institutions'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Institutions
+            {activeNav === 'institutions' && (
+              <motion.span
+                layoutId="admin-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection('logs', 'admin-audit-logs')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'logs'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Audit Logs
+            {activeNav === 'logs' && (
+              <motion.span
+                layoutId="admin-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+        </nav>
+
         {/* Page Header */}
         <section
           id="admin-command"
@@ -350,6 +253,21 @@ export function AdminPortalView({
               desks, audit cross-portal recovery progress, and export system
               compliance trails.
             </p>
+          </div>
+          <div className="flex items-center gap-gutter-sm shrink-0">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="cs-btn-tactile inline-flex items-center justify-center gap-1.5 px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span
+                className="material-symbols-outlined text-title-md"
+                aria-hidden="true"
+              >
+                restart_alt
+              </span>
+              <span>Reset Data</span>
+            </button>
           </div>
         </section>
 
@@ -646,11 +564,7 @@ export function AdminPortalView({
             <SpecularButton
               size="sm"
               radius={8}
-              tint="#ffffff"
-              tintOpacity={0.06}
-              textColor="#f5f5f5"
-              lineColor="#ffffff"
-              baseColor="#525252"
+              {...specular}
               intensity={1}
               idleIntensity={0.35}
               shineSize={10}
@@ -756,12 +670,7 @@ export function AdminPortalView({
       <footer className="relative z-10 border-t border-dark-outline-variant bg-dark-surface-container-lowest/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">
-            <span
-              className="material-symbols-outlined text-dark-primary"
-              aria-hidden="true"
-            >
-              shield_lock
-            </span>
+            <BrandLogo className="w-8 h-8" />
             <span className="font-label text-label-lg text-dark-on-surface">
               GOATRAIL
             </span>

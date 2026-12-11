@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { getSpecularColors, useTheme } from '../context/ThemeContext';
+import { BrandLogo } from './BrandLogo';
 import {
   BankComplianceEntry,
   ComplaintRecord,
@@ -24,7 +26,6 @@ interface BankOfficerPortalViewProps {
   complaints: ComplaintRecord[];
   bankLogs: BankComplianceEntry[];
   onNavigatePortal: (portal: PortalView) => void;
-  onOpenLogin: () => void;
   onOpenRequestHistory: () => void;
   onAcknowledgeRequest: (caseId: string) => void;
   onSubmitBankResponse: (payload: {
@@ -41,11 +42,13 @@ export function BankOfficerPortalView({
   complaints,
   bankLogs,
   onNavigatePortal,
-  onOpenLogin,
   onOpenRequestHistory,
   onAcknowledgeRequest,
   onSubmitBankResponse,
 }: BankOfficerPortalViewProps) {
+  const { isDark } = useTheme();
+  const specular = getSpecularColors(isDark, 0.06);
+
   const [selectedCaseId, setSelectedCaseId] = useState<string>(
     complaints[0]?.id ?? 'CS-2026-00142'
   );
@@ -155,172 +158,67 @@ export function BankOfficerPortalView({
         className="fixed inset-0 bg-dark-surface/60 pointer-events-none z-0"
       />
 
-      {/* Portal App Shell Header */}
-      <header className="sticky top-0 z-40 border-b border-dark-outline-variant bg-dark-surface/85 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 sm:gap-gutter-md">
-          <div className="flex items-center gap-gutter-md shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('landing')}
-              className="flex items-center gap-gutter-sm rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary shrink-0 cursor-pointer"
-            >
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary">
-                <span
-                  className="material-symbols-outlined text-title-lg"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                  aria-hidden="true"
-                >
-                  shield_lock
-                </span>
-              </span>
-              <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-                GOATRAIL
-              </span>
-            </button>
-          </div>
-
-          <nav
-            aria-label="Bank portal navigation"
-            className="hidden lg:flex items-center gap-3 xl:gap-5 shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => scrollToSection('requests', 'incoming-requests')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'requests'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Incoming
-              {activeNav === 'requests' && (
-                <motion.span
-                  layoutId="bank-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('freeze', 'freeze-coordination')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'freeze'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Freeze Status
-              {activeNav === 'freeze' && (
-                <motion.span
-                  layoutId="bank-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('log', 'recovery-log')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'log'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Recovery Log
-              {activeNav === 'log' && (
-                <motion.span
-                  layoutId="bank-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('victim')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Victim
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('investigator')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Investigator
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('admin')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Admin Portal
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-gutter-sm shrink-0">
-            <div className="hidden xl:flex flex-col items-end mr-gutter-xs max-w-[160px] shrink-0">
-              <span className="font-label text-label-lg text-dark-on-surface whitespace-nowrap truncate w-full text-right">
-                S. Deshmukh
-              </span>
-              <span className="font-label text-label-sm text-dark-on-surface-variant whitespace-nowrap truncate w-full text-right">
-                Nodal Desk · Goa Region
-              </span>
-            </div>
-
-            <SpecularButton
-              size="sm"
-              radius={8}
-              tint="#ffffff"
-              tintOpacity={0.06}
-              textColor="#f5f5f5"
-              lineColor="#ffffff"
-              baseColor="#525252"
-              intensity={1}
-              idleIntensity={0.35}
-              shineSize={10}
-              shineFade={34}
-              thickness={1.2}
-              glow={1}
-              followMouse
-              proximity={250}
-              onClick={onOpenLogin}
-              title="Switch Portal"
-              aria-label="Switch Portal"
-              className="px-2.5 sm:px-gutter-sm py-2 min-h-[44px] min-w-[44px] sm:min-h-10 sm:min-w-10 whitespace-nowrap shrink-0"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                swap_horiz
-              </span>
-              <span className="sr-only">Switch Portal</span>
-            </SpecularButton>
-
-            <button
-              type="button"
-              onClick={() =>
-                scrollToSection('freeze', 'freeze-coordination', true)
-              }
-              className="cs-btn-tactile inline-flex items-center justify-center gap-1.5 sm:gap-gutter-sm px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                upload_file
-              </span>
-              <span className="sm:hidden">Respond</span>
-              <span className="hidden sm:inline">Upload Response</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
+        {/* In-page Workspace Section Tabs */}
+        <nav
+          aria-label="Bank workspace sections"
+          className="flex items-center gap-5 border-b border-dark-outline-variant overflow-x-auto"
+        >
+          <button
+            type="button"
+            onClick={() => scrollToSection('requests', 'incoming-requests')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'requests'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Incoming
+            {activeNav === 'requests' && (
+              <motion.span
+                layoutId="bank-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection('freeze', 'freeze-coordination')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'freeze'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Freeze Status
+            {activeNav === 'freeze' && (
+              <motion.span
+                layoutId="bank-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection('log', 'recovery-log')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'log'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Recovery Log
+            {activeNav === 'log' && (
+              <motion.span
+                layoutId="bank-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+        </nav>
         {/* Page Title & Role Isolation Notice */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-lg">
           <div className="flex flex-col gap-gutter-xs">
@@ -340,11 +238,7 @@ export function BankOfficerPortalView({
             <SpecularButton
               size="sm"
               radius={8}
-              tint="#ffffff"
-              tintOpacity={0.06}
-              textColor="#f5f5f5"
-              lineColor="#ffffff"
-              baseColor="#525252"
+              {...specular}
               intensity={1}
               idleIntensity={0.35}
               shineSize={10}
@@ -865,12 +759,7 @@ export function BankOfficerPortalView({
       <footer className="relative z-10 border-t border-dark-outline-variant bg-dark-surface-container-lowest/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">
-            <span
-              className="material-symbols-outlined text-dark-primary"
-              aria-hidden="true"
-            >
-              shield_lock
-            </span>
+            <BrandLogo className="w-8 h-8" />
             <span className="font-label text-label-lg text-dark-on-surface">
               GOATRAIL
             </span>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { getSpecularColors, useTheme } from '../context/ThemeContext';
 import { FRAUD_NETWORK_CLUSTERS } from '../data/initialData';
 import { ComplaintRecord, PortalView } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
@@ -9,13 +10,13 @@ import {
   LIST_ITEM_ANIMATE,
   SPRING_INDICATOR,
 } from '../utils/motion';
+import { BrandLogo } from './BrandLogo';
 import { SilkShaderCanvas } from './SilkShaderCanvas';
 import { SpecularButton } from './SpecularButton';
 
 interface InvestigatorPortalViewProps {
   complaints: ComplaintRecord[];
   onNavigatePortal: (portal: PortalView, caseId?: string) => void;
-  onOpenLogin: () => void;
   onUpdatePriority: (
     caseId: string,
     priority: 'High' | 'Medium' | 'Standard'
@@ -28,10 +29,12 @@ type PriorityFilter = 'All' | 'High' | 'Medium' | 'Standard';
 export function InvestigatorPortalView({
   complaints,
   onNavigatePortal,
-  onOpenLogin,
   onUpdatePriority,
   onDispatchBankDirective,
 }: InvestigatorPortalViewProps) {
+  const { isDark } = useTheme();
+  const specular = getSpecularColors(isDark, 0.06);
+
   const [selectedId, setSelectedId] = useState(
     complaints[0]?.id ?? 'CS-2026-00142'
   );
@@ -150,145 +153,49 @@ export function InvestigatorPortalView({
         className="fixed inset-0 bg-dark-surface/60 pointer-events-none z-0"
       />
 
-      <header className="sticky top-0 z-40 border-b border-dark-outline-variant bg-dark-surface/85 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 sm:gap-gutter-md">
-          <div className="flex items-center gap-gutter-md shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('landing')}
-              className="flex items-center gap-gutter-sm rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary shrink-0 cursor-pointer"
-            >
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary">
-                <span
-                  className="material-symbols-outlined text-title-lg"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                  aria-hidden="true"
-                >
-                  shield_lock
-                </span>
-              </span>
-              <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-                GOATRAIL
-              </span>
-            </button>
-          </div>
-
-          <nav
-            aria-label="Investigator portal navigation"
-            className="hidden lg:flex items-center gap-3 xl:gap-5 shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => scrollToSection('queue', 'case-queue')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'queue'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Case Queue
-              {activeNav === 'queue' && (
-                <motion.span
-                  layoutId="investigator-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('graph', 'network-graph')}
-              className={`relative font-label text-label-lg py-5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
-                activeNav === 'graph'
-                  ? 'text-dark-primary'
-                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
-              }`}
-            >
-              Network Graph
-              {activeNav === 'graph' && (
-                <motion.span
-                  layoutId="investigator-active-tab"
-                  transition={SPRING_INDICATOR}
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('victim', selected.id)}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Victim Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('bank')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Bank Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('admin')}
-              className="font-label text-label-lg py-5 text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Admin Portal
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-gutter-sm shrink-0">
-            <div className="hidden xl:flex flex-col items-end mr-gutter-xs max-w-[165px] shrink-0">
-              <span className="font-label text-label-lg text-dark-on-surface whitespace-nowrap truncate w-full text-right">
-                Insp. R. Kulkarni
-              </span>
-              <span className="font-label text-label-sm text-dark-on-surface-variant whitespace-nowrap truncate w-full text-right">
-                Panaji &amp; District Cells
-              </span>
-            </div>
-
-            <SpecularButton
-              size="sm"
-              radius={8}
-              tint="#ffffff"
-              tintOpacity={0.06}
-              textColor="#f5f5f5"
-              lineColor="#ffffff"
-              baseColor="#525252"
-              intensity={1}
-              idleIntensity={0.35}
-              shineSize={10}
-              shineFade={34}
-              thickness={1.2}
-              glow={1}
-              followMouse
-              proximity={250}
-              onClick={onOpenLogin}
-              title="Switch Portal"
-              aria-label="Switch Portal"
-              className="px-2.5 sm:px-gutter-md py-2 min-h-[44px] min-w-[44px] sm:min-h-10 whitespace-nowrap shrink-0"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                swap_horiz
-              </span>
-              <span className="hidden sm:inline">Switch Portal</span>
-            </SpecularButton>
-
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('bank')}
-              className="cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-3 sm:px-gutter-md py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span className="sm:hidden">Bank Desk</span>
-              <span className="hidden sm:inline">Bank Desk View</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg sm:py-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
+        {/* In-page Workspace Section Tabs */}
+        <nav
+          aria-label="Investigator workspace sections"
+          className="flex items-center gap-5 border-b border-dark-outline-variant overflow-x-auto"
+        >
+          <button
+            type="button"
+            onClick={() => scrollToSection('queue', 'case-queue')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'queue'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Case Queue
+            {activeNav === 'queue' && (
+              <motion.span
+                layoutId="investigator-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection('graph', 'network-graph')}
+            className={`relative font-label text-label-lg py-2.5 transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${
+              activeNav === 'graph'
+                ? 'text-dark-primary'
+                : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+            }`}
+          >
+            Network Graph
+            {activeNav === 'graph' && (
+              <motion.span
+                layoutId="investigator-active-tab"
+                transition={SPRING_INDICATOR}
+                className="absolute bottom-0 left-0 right-0 h-0.5 bg-dark-primary rounded-full"
+              />
+            )}
+          </button>
+        </nav>
         {/* Page Header */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-lg">
           <div className="flex flex-col gap-gutter-xs">
@@ -424,7 +331,7 @@ export function InvestigatorPortalView({
                   <text
                     x="18"
                     y="22"
-                    fill="#71717A"
+                    fill={isDark ? '#71717A' : '#52525B'}
                     fontSize="10"
                     fontFamily="Spline Sans Mono, monospace"
                   >
@@ -433,7 +340,7 @@ export function InvestigatorPortalView({
                   <text
                     x="275"
                     y="22"
-                    fill="#71717A"
+                    fill={isDark ? '#71717A' : '#52525B'}
                     fontSize="10"
                     fontFamily="Spline Sans Mono, monospace"
                   >
@@ -442,7 +349,7 @@ export function InvestigatorPortalView({
                   <text
                     x="530"
                     y="22"
-                    fill="#71717A"
+                    fill={isDark ? '#71717A' : '#52525B'}
                     fontSize="10"
                     fontFamily="Spline Sans Mono, monospace"
                   >
@@ -458,10 +365,18 @@ export function InvestigatorPortalView({
                         key={`edge-cs-${c.id}`}
                         d={`M 186 ${y} C 228 ${y}, 235 ${y}, 272 ${y}`}
                         fill="none"
-                        stroke={active ? '#FFFFFF' : '#3F3F46'}
+                        stroke={
+                          active
+                            ? isDark
+                              ? '#FFFFFF'
+                              : '#111318'
+                            : isDark
+                              ? '#3F3F46'
+                              : '#D4D4D8'
+                        }
                         strokeWidth={active ? 1.8 : 1.2}
                         strokeDasharray={active ? 'none' : '4 4'}
-                        opacity={active ? 0.95 : 0.35}
+                        opacity={active ? 0.95 : 0.45}
                         style={{ transition: 'opacity 180ms ease, stroke 180ms ease' }}
                       />
                     );
@@ -484,9 +399,17 @@ export function InvestigatorPortalView({
                         key={`edge-bnk-${c.id}`}
                         d={`M 464 ${y} C 498 ${y}, 500 ${targetY}, 530 ${targetY}`}
                         fill="none"
-                        stroke={active ? '#FFFFFF' : '#3F3F46'}
+                        stroke={
+                          active
+                            ? isDark
+                              ? '#FFFFFF'
+                              : '#111318'
+                            : isDark
+                              ? '#3F3F46'
+                              : '#D4D4D8'
+                        }
                         strokeWidth={active ? 1.8 : 1.2}
-                        opacity={active ? 0.95 : 0.35}
+                        opacity={active ? 0.95 : 0.45}
                         style={{ transition: 'opacity 180ms ease, stroke 180ms ease' }}
                       />
                     );
@@ -498,8 +421,12 @@ export function InvestigatorPortalView({
                     fill="none"
                     stroke={
                       isHopHighlighted('HDFC') && isHopHighlighted('SBI')
-                        ? '#FFFFFF'
-                        : '#52525B'
+                        ? isDark
+                          ? '#FFFFFF'
+                          : '#111318'
+                        : isDark
+                          ? '#52525B'
+                          : '#A1A1AA'
                     }
                     strokeWidth={
                       isHopHighlighted('HDFC') && isHopHighlighted('SBI')
@@ -510,7 +437,7 @@ export function InvestigatorPortalView({
                     opacity={
                       isHopHighlighted('HDFC') && isHopHighlighted('SBI')
                         ? 0.95
-                        : 0.35
+                        : 0.45
                     }
                   />
                   <path
@@ -518,8 +445,12 @@ export function InvestigatorPortalView({
                     fill="none"
                     stroke={
                       isHopHighlighted('SBI') && isHopHighlighted('ICICI')
-                        ? '#FFFFFF'
-                        : '#52525B'
+                        ? isDark
+                          ? '#FFFFFF'
+                          : '#111318'
+                        : isDark
+                          ? '#52525B'
+                          : '#A1A1AA'
                     }
                     strokeWidth={
                       isHopHighlighted('SBI') && isHopHighlighted('ICICI')
@@ -530,7 +461,7 @@ export function InvestigatorPortalView({
                     opacity={
                       isHopHighlighted('SBI') && isHopHighlighted('ICICI')
                         ? 0.95
-                        : 0.35
+                        : 0.45
                     }
                   />
 
@@ -544,7 +475,7 @@ export function InvestigatorPortalView({
                         key={`node-cs-${c.id}`}
                         onClick={() => handleSelectCase(c.id)}
                         className="cursor-pointer"
-                        opacity={active ? 1 : 0.45}
+                        opacity={active ? 1 : 0.5}
                         style={{ transition: 'opacity 180ms ease' }}
                       >
                         <rect
@@ -553,14 +484,38 @@ export function InvestigatorPortalView({
                           width="170"
                           height="44"
                           rx="6"
-                          fill={isSelectedNode ? '#222226' : '#111114'}
-                          stroke={isSelectedNode ? '#FFFFFF' : '#27272A'}
+                          fill={
+                            isSelectedNode
+                              ? isDark
+                                ? '#222226'
+                                : '#E4E4E7'
+                              : isDark
+                                ? '#111114'
+                                : '#FFFFFF'
+                          }
+                          stroke={
+                            isSelectedNode
+                              ? isDark
+                                ? '#FFFFFF'
+                                : '#111318'
+                              : isDark
+                                ? '#27272A'
+                                : '#D4D4D8'
+                          }
                           strokeWidth={isSelectedNode ? 1.5 : 1}
                         />
                         <text
                           x="28"
                           y={y - 4}
-                          fill={isSelectedNode ? '#FFFFFF' : '#FAFAFA'}
+                          fill={
+                            isSelectedNode
+                              ? isDark
+                                ? '#FFFFFF'
+                                : '#09090B'
+                              : isDark
+                                ? '#FAFAFA'
+                                : '#09090B'
+                          }
                           fontSize="11"
                           fontWeight="600"
                           fontFamily="Spline Sans Mono, monospace"
@@ -570,7 +525,7 @@ export function InvestigatorPortalView({
                         <text
                           x="28"
                           y={y + 12}
-                          fill="#A1A1AA"
+                          fill={isDark ? '#A1A1AA' : '#52525B'}
                           fontSize="10"
                           fontFamily="Instrument Sans, sans-serif"
                         >
@@ -590,7 +545,7 @@ export function InvestigatorPortalView({
                         key={`node-sup-${c.id}`}
                         onClick={() => handleSelectCase(c.id)}
                         className="cursor-pointer"
-                        opacity={active ? 1 : 0.45}
+                        opacity={active ? 1 : 0.5}
                         style={{ transition: 'opacity 180ms ease' }}
                       >
                         <rect
@@ -599,14 +554,22 @@ export function InvestigatorPortalView({
                           width="192"
                           height="44"
                           rx="6"
-                          fill="#18181B"
-                          stroke={active ? '#71717A' : '#27272A'}
+                          fill={isDark ? '#18181B' : '#F4F4F5'}
+                          stroke={
+                            active
+                              ? isDark
+                                ? '#71717A'
+                                : '#111318'
+                              : isDark
+                                ? '#27272A'
+                                : '#D4D4D8'
+                          }
                           strokeWidth="1"
                         />
                         <text
                           x="284"
                           y={y - 4}
-                          fill="#FAFAFA"
+                          fill={isDark ? '#FAFAFA' : '#09090B'}
                           fontSize="11"
                           fontFamily="Spline Sans Mono, monospace"
                         >
@@ -615,7 +578,7 @@ export function InvestigatorPortalView({
                         <text
                           x="284"
                           y={y + 12}
-                          fill="#A1A1AA"
+                          fill={isDark ? '#A1A1AA' : '#52525B'}
                           fontSize="10"
                           fontFamily="Instrument Sans, sans-serif"
                         >
@@ -662,7 +625,7 @@ export function InvestigatorPortalView({
                         key={bankNode.label}
                         onClick={() => handleSelectCase(bankNode.caseId)}
                         className="cursor-pointer"
-                        opacity={active ? 1 : 0.45}
+                        opacity={active ? 1 : 0.5}
                         style={{ transition: 'opacity 180ms ease' }}
                       >
                         <rect
@@ -671,14 +634,22 @@ export function InvestigatorPortalView({
                           width="164"
                           height="44"
                           rx="6"
-                          fill="#111114"
-                          stroke={active ? '#FFFFFF' : '#27272A'}
+                          fill={isDark ? '#111114' : '#FFFFFF'}
+                          stroke={
+                            active
+                              ? isDark
+                                ? '#FFFFFF'
+                                : '#111318'
+                              : isDark
+                                ? '#27272A'
+                                : '#D4D4D8'
+                          }
                           strokeWidth={active ? 1.3 : 1}
                         />
                         <text
                           x="542"
                           y={bankNode.y - 4}
-                          fill="#FAFAFA"
+                          fill={isDark ? '#FAFAFA' : '#09090B'}
                           fontSize="11"
                           fontWeight="600"
                           fontFamily="Spline Sans Mono, monospace"
@@ -688,7 +659,7 @@ export function InvestigatorPortalView({
                         <text
                           x="542"
                           y={bankNode.y + 12}
-                          fill="#A1A1AA"
+                          fill={isDark ? '#A1A1AA' : '#52525B'}
                           fontSize="10"
                           fontFamily="Instrument Sans, sans-serif"
                         >
@@ -995,11 +966,7 @@ export function InvestigatorPortalView({
                     <SpecularButton
                       size="sm"
                       radius={8}
-                      tint="#ffffff"
-                      tintOpacity={0.06}
-                      textColor="#f5f5f5"
-                      lineColor="#ffffff"
-                      baseColor="#525252"
+                      {...specular}
                       intensity={1}
                       idleIntensity={0.35}
                       shineSize={10}
@@ -1030,12 +997,7 @@ export function InvestigatorPortalView({
       <footer className="relative z-10 border-t border-dark-outline-variant bg-dark-surface-container-lowest/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">
-            <span
-              className="material-symbols-outlined text-dark-primary"
-              aria-hidden="true"
-            >
-              shield_lock
-            </span>
+            <BrandLogo className="w-8 h-8" />
             <span className="font-label text-label-lg text-dark-on-surface">
               GOATRAIL
             </span>

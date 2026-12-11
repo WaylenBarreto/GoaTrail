@@ -1,9 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useRef, useState } from 'react';
+import { getSpecularColors, useTheme } from '../context/ThemeContext';
 import { ComplaintRecord, PortalView } from '../types/cybershield';
 import { formatINR } from '../utils/crypto';
 import { EASE_SETTLE, SECTION_REVEAL } from '../utils/motion';
-import { SilkShaderCanvas } from './SilkShaderCanvas';
+import { BrandLogo } from './BrandLogo';
+import { GradientWaves } from './GradientWaves';
 import { SpecularButton } from './SpecularButton';
 
 interface LandingViewProps {
@@ -19,6 +21,24 @@ export function LandingView({
   onOpenLogin,
   onOpenReportModal,
 }: LandingViewProps) {
+  const { isDark } = useTheme();
+  const specularHero = getSpecularColors(isDark, 0.05);
+  const specularCard = getSpecularColors(isDark, 0.08);
+
+  const glassSurface = isDark
+    ? 'bg-white/[0.06] backdrop-blur-xl border border-white/15 ring-1 ring-inset ring-white/10 shadow-xl shadow-black/30'
+    : 'bg-white/60 backdrop-blur-xl border border-black/12 ring-1 ring-inset ring-white/80 shadow-lg shadow-black/8';
+  const glassInfoCard = `${glassSurface} ${
+    isDark ? 'hover:border-white/25' : 'hover:border-black/22'
+  }`;
+  const glassInteractiveCard = `${glassSurface} ${
+    isDark
+      ? 'hover:bg-white/[0.1] hover:border-white/30'
+      : 'hover:bg-white/75 hover:border-black/25'
+  }`;
+  const glassDivider = isDark ? 'border-white/12' : 'border-black/10';
+  const glassDivideY = isDark ? 'divide-white/12' : 'divide-black/10';
+
   const [trackQuery, setTrackQuery] = useState('CS-2026-00142');
   const trackInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -37,117 +57,43 @@ export function LandingView({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-dark-surface text-dark-on-surface">
-      {/* Top Site Navigation */}
-      <header className="sticky top-0 z-40 border-b border-dark-outline-variant bg-dark-surface/95 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 sm:gap-gutter-md">
-          <a
-            href="#top"
-            className="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary rounded shrink-0"
-          >
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary">
-              <span
-                className="material-symbols-outlined text-title-lg"
-                style={{ fontVariationSettings: "'FILL' 1" }}
-                aria-hidden="true"
-              >
-                shield_lock
-              </span>
-            </span>
-            <span className="font-headline text-title-md tracking-tight text-dark-on-surface whitespace-nowrap">
-              GOATRAIL
-            </span>
-          </a>
+    <div className="min-h-screen relative flex flex-col bg-dark-surface text-dark-on-surface">
+      {/* Landing-only Interactive WebGL2 Gradient Waves Background */}
+      <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none">
+        <GradientWaves
+          horizonColor={isDark ? '#27edff' : '#09090b'}
+          waveColor={isDark ? '#FF9FFC' : '#0a0a0c'}
+          crestColor={isDark ? '#FFFFFF' : '#3f3f46'}
+          backgroundColor={isDark ? undefined : '#FAFAFA'}
+          lightMode={!isDark}
+          speed={0.4}
+          amplitude={2.5}
+          relief={1}
+          lightAngle={120}
+          brightness={isDark ? 0.8 : 0.9}
+          opacity={isDark ? 0.72 : 0.72}
+          mouseInteraction
+          swellOnClick
+        />
+        <div
+          className={`absolute inset-0 bg-gradient-to-b ${
+            isDark
+              ? 'from-dark-surface-container-lowest/45 via-dark-surface/60 to-dark-surface/85'
+              : 'from-white/15 via-white/30 to-[#FAFAFA]/75'
+          }`}
+        />
+      </div>
 
-          <nav
-            aria-label="Primary navigation"
-            className="hidden lg:flex items-center gap-4 xl:gap-5 shrink-0"
-          >
-            <a
-              href="#how-it-works"
-              className="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0"
-            >
-              How it works
-            </a>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('victim', previewComplaint.id)}
-              className="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Victim Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('investigator')}
-              className="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Investigator
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('bank')}
-              className="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Bank Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigatePortal('admin')}
-              className="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Admin Portal
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-gutter-sm shrink-0">
-            <SpecularButton
-              size="sm"
-              radius={8}
-              tint="#ffffff"
-              tintOpacity={0.06}
-              textColor="#f5f5f5"
-              lineColor="#ffffff"
-              baseColor="#525252"
-              intensity={1}
-              idleIntensity={0.35}
-              shineSize={10}
-              shineFade={34}
-              thickness={1.2}
-              glow={1}
-              followMouse
-              proximity={250}
-              onClick={onOpenLogin}
-              className="min-h-[44px] sm:min-h-10 px-3 sm:px-4 whitespace-nowrap shrink-0"
-            >
-              <span className="sm:hidden">Login</span>
-              <span className="hidden sm:inline">Portal Login</span>
-            </SpecularButton>
-
-            <button
-              type="button"
-              onClick={onOpenReportModal}
-              className="cs-btn-tactile inline-flex items-center justify-center gap-1.5 sm:gap-gutter-sm px-3 sm:px-gutter-lg py-2 min-h-[44px] sm:min-h-10 rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                report
-              </span>
-              <span className="sm:hidden">Report</span>
-              <span className="hidden sm:inline">Report Cyber Fraud</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main id="top" className="flex-1">
-        {/* Hero Section with Live WebGL Silk Shader Backdrop */}
-        <section className="relative overflow-hidden border-b border-dark-outline-variant bg-dark-surface-container-lowest">
-          <SilkShaderCanvas variant="hero" />
+      <main id="top" className="relative z-10 flex-1">
+        {/* Hero Section over Gradient Waves Backdrop */}
+        <section className="relative overflow-hidden border-b border-dark-outline-variant bg-transparent">
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-dark-surface-container-lowest/70 via-dark-surface-container-lowest/55 to-dark-surface pointer-events-none"
+            className={`absolute inset-0 bg-gradient-to-b pointer-events-none ${
+              isDark
+                ? 'from-dark-surface-container-lowest/25 via-transparent to-dark-surface/55'
+                : 'from-white/15 via-transparent to-[#FAFAFA]/45'
+            }`}
           />
 
           <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-section-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
@@ -186,11 +132,7 @@ export function LandingView({
                 <SpecularButton
                   size="md"
                   radius={8}
-                  tint="#ffffff"
-                  tintOpacity={0.05}
-                  textColor="#f5f5f5"
-                  lineColor="#ffffff"
-                  baseColor="#525252"
+                  {...specularHero}
                   intensity={1}
                   idleIntensity={0.35}
                   shineSize={10}
@@ -214,7 +156,13 @@ export function LandingView({
               transition={{ duration: 0.32, delay: 0.06, ease: EASE_SETTLE }}
               className="lg:col-span-5"
             >
-              <article className="rounded-md bg-dark-surface-container-low/95 border border-dark-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <article
+                className={`rounded-md backdrop-blur-xl p-gutter-lg flex flex-col gap-gutter-md border transition-colors ${
+                  isDark
+                    ? 'bg-white/[0.06] border-white/15 ring-1 ring-inset ring-white/10 shadow-2xl shadow-black/40'
+                    : 'bg-white/60 border-black/12 ring-1 ring-inset ring-white/80 shadow-xl shadow-black/10'
+                }`}
+              >
                 <header className="flex items-start justify-between gap-gutter-md">
                   <div className="flex flex-col gap-gutter-xs">
                     <h2 className="font-title text-title-lg text-dark-on-surface">
@@ -252,7 +200,11 @@ export function LandingView({
                       onChange={(e) => setTrackQuery(e.target.value)}
                       placeholder="CS-2026-00142"
                       aria-describedby="track-hint"
-                      className="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none"
+                      className={`w-full rounded backdrop-blur-md border px-gutter-md py-gutter-sm font-mono text-mono-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary focus:outline-none ${
+                        isDark
+                          ? 'bg-white/[0.06] border-white/15'
+                          : 'bg-white/65 border-black/12'
+                      }`}
                     />
                     <span
                       id="track-hint"
@@ -274,7 +226,11 @@ export function LandingView({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.16, ease: EASE_SETTLE }}
-                      className="rounded bg-dark-surface-container border border-dark-outline-variant p-gutter-md flex flex-col gap-gutter-sm"
+                      className={`rounded backdrop-blur-md border p-gutter-md flex flex-col gap-gutter-sm ${
+                        isDark
+                          ? 'bg-white/[0.04] border-white/12'
+                          : 'bg-white/50 border-black/10'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-gutter-sm">
                         <span className="font-mono text-mono-sm text-dark-on-surface tabular-nums">
@@ -285,14 +241,20 @@ export function LandingView({
                           className={`inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full font-label text-label-sm ${
                             previewComplaint.statusPrimaryBadge
                               ? 'bg-dark-primary text-dark-on-primary'
-                              : 'bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface'
+                              : isDark
+                                ? 'bg-white/[0.08] border border-white/15 text-dark-on-surface'
+                                : 'bg-white/75 border border-black/12 text-dark-on-surface'
                           }`}
                         >
                           <span>{previewComplaint.statusLabel}</span>
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-gutter-sm pt-gutter-xs border-t border-dark-outline-variant">
+                      <div
+                        className={`grid grid-cols-2 gap-gutter-sm pt-gutter-xs border-t ${
+                          isDark ? 'border-white/12' : 'border-black/10'
+                        }`}
+                      >
                         <div>
                           <span className="block font-label text-label-sm text-dark-on-surface-variant">
                             Reported Amount
@@ -312,7 +274,11 @@ export function LandingView({
                       </div>
 
                       {/* 5-Step Case Timeline */}
-                      <ol className="pt-gutter-sm border-t border-dark-outline-variant flex flex-col gap-gutter-xs">
+                      <ol
+                        className={`pt-gutter-sm border-t flex flex-col gap-gutter-xs ${
+                          isDark ? 'border-white/12' : 'border-black/10'
+                        }`}
+                      >
                         {previewComplaint.timeline.map((step) => (
                           <li
                             key={step.stepNumber}
@@ -343,15 +309,15 @@ export function LandingView({
                   </AnimatePresence>
                 </form>
 
-                <footer className="pt-gutter-md border-t border-dark-outline-variant flex items-center justify-end gap-gutter-md">
+                <footer
+                  className={`pt-gutter-md border-t flex items-center justify-end gap-gutter-md ${
+                    isDark ? 'border-white/12' : 'border-black/10'
+                  }`}
+                >
                   <SpecularButton
                     size="md"
                     radius={8}
-                    tint="#ffffff"
-                    tintOpacity={0.08}
-                    textColor="#f5f5f5"
-                    lineColor="#ffffff"
-                    baseColor="#525252"
+                    {...specularCard}
                     intensity={1}
                     idleIntensity={0.35}
                     shineSize={10}
@@ -376,7 +342,11 @@ export function LandingView({
         {/* Live Platform Statistics */}
         <section
           aria-label="Live platform statistics"
-          className="border-b border-dark-outline-variant bg-dark-surface-container-low"
+          className={`border-b backdrop-blur-xl ${
+            isDark
+              ? 'border-white/12 bg-white/[0.04]'
+              : 'border-black/10 bg-white/50'
+          }`}
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg flex flex-col gap-gutter-md">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-lg">
@@ -433,7 +403,9 @@ export function LandingView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <header className="flex items-center justify-between gap-gutter-sm">
                 <span
                   className="material-symbols-outlined text-dark-primary"
@@ -454,7 +426,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <header className="flex items-center justify-between gap-gutter-sm">
                 <span
                   className="material-symbols-outlined text-dark-primary"
@@ -475,7 +449,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <header className="flex items-center justify-between gap-gutter-sm">
                 <span
                   className="material-symbols-outlined text-dark-primary"
@@ -496,7 +472,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <header className="flex items-center justify-between gap-gutter-sm">
                 <span
                   className="material-symbols-outlined text-dark-primary"
@@ -539,7 +517,11 @@ export function LandingView({
             <button
               type="button"
               onClick={onOpenLogin}
-              className="cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm min-h-10 rounded bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-highest focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer"
+              className={`cs-btn-tactile inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm min-h-10 rounded backdrop-blur-xl border text-dark-on-surface font-label text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary whitespace-nowrap shrink-0 cursor-pointer ${
+                isDark
+                  ? 'bg-white/[0.08] border-white/15 hover:bg-white/[0.14]'
+                  : 'bg-white/65 border-black/12 hover:bg-white/85'
+              }`}
             >
               Sign In to Portal
             </button>
@@ -550,7 +532,7 @@ export function LandingView({
             <button
               type="button"
               onClick={() => onNavigatePortal('victim', previewComplaint.id)}
-              className="group cs-interactive-card text-left h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg hover:bg-dark-surface-container hover:border-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer"
+              className={`group cs-interactive-card text-left h-full rounded-md ${glassInteractiveCard} p-gutter-lg flex flex-col justify-between gap-gutter-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer`}
             >
               <div className="flex flex-col gap-gutter-md w-full">
                 <header className="flex items-start justify-between gap-gutter-md">
@@ -572,7 +554,9 @@ export function LandingView({
                   <li>• Submit additional information.</li>
                 </ul>
               </div>
-              <div className="w-full flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
+              <div
+                className={`w-full flex items-center justify-between pt-gutter-md border-t ${glassDivider}`}
+              >
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
                   Citizen Intake Workspace
                 </span>
@@ -586,7 +570,7 @@ export function LandingView({
             <button
               type="button"
               onClick={() => onNavigatePortal('investigator')}
-              className="group cs-interactive-card text-left h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg hover:bg-dark-surface-container hover:border-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer"
+              className={`group cs-interactive-card text-left h-full rounded-md ${glassInteractiveCard} p-gutter-lg flex flex-col justify-between gap-gutter-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer`}
             >
               <div className="flex flex-col gap-gutter-md w-full">
                 <header className="flex items-start justify-between gap-gutter-md">
@@ -609,7 +593,9 @@ export function LandingView({
                   <li>• Investigation deadlines.</li>
                 </ul>
               </div>
-              <div className="w-full flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
+              <div
+                className={`w-full flex items-center justify-between pt-gutter-md border-t ${glassDivider}`}
+              >
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
                   Panaji &amp; District Cyber Cells
                 </span>
@@ -623,7 +609,7 @@ export function LandingView({
             <button
               type="button"
               onClick={() => onNavigatePortal('bank')}
-              className="group cs-interactive-card text-left h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg hover:bg-dark-surface-container hover:border-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer"
+              className={`group cs-interactive-card text-left h-full rounded-md ${glassInteractiveCard} p-gutter-lg flex flex-col justify-between gap-gutter-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer`}
             >
               <div className="flex flex-col gap-gutter-md w-full">
                 <header className="flex items-start justify-between gap-gutter-md">
@@ -646,7 +632,9 @@ export function LandingView({
                   <li>• Track recovery requests.</li>
                 </ul>
               </div>
-              <div className="w-full flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
+              <div
+                className={`w-full flex items-center justify-between pt-gutter-md border-t ${glassDivider}`}
+              >
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
                   Nodal Banking Desk
                 </span>
@@ -660,7 +648,7 @@ export function LandingView({
             <button
               type="button"
               onClick={() => onNavigatePortal('admin')}
-              className="group cs-interactive-card text-left h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg hover:bg-dark-surface-container hover:border-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer"
+              className={`group cs-interactive-card text-left h-full rounded-md ${glassInteractiveCard} p-gutter-lg flex flex-col justify-between gap-gutter-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary cursor-pointer`}
             >
               <div className="flex flex-col gap-gutter-md w-full">
                 <header className="flex items-start justify-between gap-gutter-md">
@@ -683,7 +671,9 @@ export function LandingView({
                   <li>• Review audit logs.</li>
                 </ul>
               </div>
-              <div className="w-full flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
+              <div
+                className={`w-full flex items-center justify-between pt-gutter-md border-t ${glassDivider}`}
+              >
                 <span className="font-label text-label-sm text-dark-on-surface-variant">
                   System &amp; Governance Oversight
                 </span>
@@ -714,13 +704,19 @@ export function LandingView({
           </div>
 
           {/* Mobile Card List */}
-          <div className="md:hidden rounded-md border border-dark-outline-variant bg-dark-surface-container-low divide-y divide-dark-outline-variant overflow-hidden mb-gutter-md">
+          <div
+            className={`md:hidden rounded-md ${glassSurface} divide-y ${glassDivideY} overflow-hidden mb-gutter-md`}
+          >
             {complaints.map((item) => (
               <button
                 key={`mob-${item.id}`}
                 type="button"
                 onClick={() => onNavigatePortal('victim', item.id)}
-                className="w-full text-left p-gutter-md min-h-[64px] flex flex-col gap-gutter-xs hover:bg-dark-surface-container active:bg-dark-surface-container-high transition-colors cursor-pointer"
+                className={`w-full text-left p-gutter-md min-h-[64px] flex flex-col gap-gutter-xs transition-colors cursor-pointer ${
+                  isDark
+                    ? 'hover:bg-white/[0.06] active:bg-white/[0.1]'
+                    : 'hover:bg-white/75 active:bg-white/90'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-mono-md text-dark-primary tabular-nums">
@@ -742,10 +738,16 @@ export function LandingView({
             ))}
           </div>
 
-          <div className="hidden md:block rounded-md border border-dark-outline-variant bg-dark-surface-container-low overflow-x-auto">
+          <div
+            className={`hidden md:block rounded-md ${glassSurface} overflow-x-auto`}
+          >
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-dark-outline-variant bg-dark-surface-container">
+                <tr
+                  className={`border-b ${glassDivider} ${
+                    isDark ? 'bg-white/[0.04]' : 'bg-white/45'
+                  }`}
+                >
                   <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
                     Complaint ID
                   </th>
@@ -772,12 +774,14 @@ export function LandingView({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-dark-outline-variant">
+              <tbody className={`divide-y ${glassDivideY}`}>
                 {complaints.map((item) => (
                   <tr
                     key={item.id}
                     onClick={() => onNavigatePortal('victim', item.id)}
-                    className="hover:bg-dark-surface-container/70 transition-colors duration-state-change cursor-pointer"
+                    className={`transition-colors duration-state-change cursor-pointer ${
+                      isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-white/65'
+                    }`}
                   >
                     <td className="px-gutter-md py-gutter-md font-mono text-mono-md text-dark-on-surface tabular-nums whitespace-nowrap">
                       {item.id}
@@ -816,7 +820,9 @@ export function LandingView({
                         className={`inline-flex items-center px-gutter-sm py-gutter-xs rounded-full font-label text-label-sm ${
                           item.statusPrimaryBadge
                             ? 'bg-dark-primary text-dark-on-primary'
-                            : 'bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface'
+                            : isDark
+                              ? 'bg-white/[0.08] border border-white/15 text-dark-on-surface'
+                              : 'bg-white/75 border border-black/12 text-dark-on-surface'
                         }`}
                       >
                         {item.priority === 'High' &&
@@ -849,7 +855,9 @@ export function LandingView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg items-stretch">
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -865,7 +873,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -881,7 +891,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -897,7 +909,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -913,7 +927,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -929,7 +945,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -964,7 +982,9 @@ export function LandingView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -979,7 +999,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -995,7 +1017,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -1011,7 +1035,9 @@ export function LandingView({
               </p>
             </article>
 
-            <article className="cs-interactive-card h-full rounded-md bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-outline p-gutter-lg flex flex-col gap-gutter-md">
+            <article
+              className={`cs-interactive-card h-full rounded-md ${glassInfoCard} p-gutter-lg flex flex-col gap-gutter-md`}
+            >
               <span
                 className="material-symbols-outlined text-dark-primary"
                 aria-hidden="true"
@@ -1031,15 +1057,16 @@ export function LandingView({
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+      <footer
+        className={`relative z-10 border-t backdrop-blur-xl ${
+          isDark
+            ? 'border-white/12 bg-white/[0.04]'
+            : 'border-black/10 bg-white/55'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-gutter-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-lg">
           <div className="flex flex-wrap items-center gap-gutter-sm">
-            <span
-              className="material-symbols-outlined text-dark-primary"
-              aria-hidden="true"
-            >
-              shield_lock
-            </span>
+            <BrandLogo className="w-8 h-8" />
             <span className="font-label text-label-lg text-dark-on-surface">
               GOATRAIL
             </span>

@@ -2,13 +2,101 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --color-success: #34D399;
-  --color-on-success: #052E16;
-  --color-warning: #FBBF24;
-  --color-on-warning: #451A03;
-  --color-danger: #F87171;
-  --color-on-danger: #450A0A;
+:root {
+  --gt-success: #059669;
+  --gt-on-success: #FFFFFF;
+  --gt-warning: #D97706;
+  --gt-on-warning: #FFFFFF;
+  --gt-danger: #DC2626;
+  --gt-on-danger: #FFFFFF;
+
+  --gt-primary: #111318;
+  --gt-on-primary: #FFFFFF;
+  --gt-primary-container: #27272A;
+  --gt-on-primary-container: #FFFFFF;
+  --gt-secondary: #3F3F46;
+  --gt-on-secondary: #FFFFFF;
+  --gt-secondary-container: #E4E4E7;
+  --gt-on-secondary-container: #18181B;
+  --gt-tertiary: #52525B;
+  --gt-on-tertiary: #FFFFFF;
+  --gt-tertiary-container: #E4E4E7;
+  --gt-on-tertiary-container: #18181B;
+  --gt-error: #B91C1C;
+  --gt-on-error: #FFFFFF;
+  --gt-error-container: #FEE2E2;
+  --gt-on-error-container: #7F1D1D;
+  --gt-background: #FAFAFA;
+  --gt-on-background: #09090B;
+  --gt-surface: #FAFAFA;
+  --gt-surface-dim: #F4F4F5;
+  --gt-surface-bright: #FFFFFF;
+  --gt-surface-container-lowest: #FFFFFF;
+  --gt-surface-container-low: #F4F4F5;
+  --gt-surface-container: #ECEEF1;
+  --gt-surface-container-high: #E4E4E7;
+  --gt-surface-container-highest: #D4D4D8;
+  --gt-on-surface: #09090B;
+  --gt-surface-variant: #E4E4E7;
+  --gt-on-surface-variant: #52525B;
+  --gt-outline: #71717A;
+  --gt-outline-variant: #D4D4D8;
+  --gt-inverse-surface: #18181B;
+  --gt-inverse-on-surface: #FAFAFA;
+  --gt-inverse-primary: #FFFFFF;
+}
+
+.dark {
+  --gt-success: #34D399;
+  --gt-on-success: #052E16;
+  --gt-warning: #FBBF24;
+  --gt-on-warning: #451A03;
+  --gt-danger: #F87171;
+  --gt-on-danger: #450A0A;
+
+  --gt-primary: #FFFFFF;
+  --gt-on-primary: #09090B;
+  --gt-primary-container: #E4E4E7;
+  --gt-on-primary-container: #09090B;
+  --gt-secondary: #D4D4D8;
+  --gt-on-secondary: #09090B;
+  --gt-secondary-container: #27272A;
+  --gt-on-secondary-container: #E4E4E7;
+  --gt-tertiary: #A1A1AA;
+  --gt-on-tertiary: #09090B;
+  --gt-tertiary-container: #27272A;
+  --gt-on-tertiary-container: #F4F4F5;
+  --gt-error: #FFB4AB;
+  --gt-on-error: #690005;
+  --gt-error-container: #93000A;
+  --gt-on-error-container: #FFDAD6;
+  --gt-background: #09090B;
+  --gt-on-background: #FAFAFA;
+  --gt-surface: #09090B;
+  --gt-surface-dim: #09090B;
+  --gt-surface-bright: #27272A;
+  --gt-surface-container-lowest: #050507;
+  --gt-surface-container-low: #111114;
+  --gt-surface-container: #18181B;
+  --gt-surface-container-high: #222226;
+  --gt-surface-container-highest: #2C2C32;
+  --gt-on-surface: #FAFAFA;
+  --gt-surface-variant: #27272A;
+  --gt-on-surface-variant: #A1A1AA;
+  --gt-outline: #71717A;
+  --gt-outline-variant: #27272A;
+  --gt-inverse-surface: #FAFAFA;
+  --gt-inverse-on-surface: #18181B;
+  --gt-inverse-primary: #09090B;
+}
+
+@theme inline {
+  --color-success: var(--gt-success);
+  --color-on-success: var(--gt-on-success);
+  --color-warning: var(--gt-warning);
+  --color-on-warning: var(--gt-on-warning);
+  --color-danger: var(--gt-danger);
+  --color-on-danger: var(--gt-on-danger);
 
   --color-light-primary: #111318;
   --color-light-on-primary: #FFFFFF;
@@ -33,40 +121,40 @@
   --color-light-outline: #71717A;
   --color-light-outline-variant: #D4D4D8;
 
-  --color-dark-primary: #FFFFFF;
-  --color-dark-on-primary: #09090B;
-  --color-dark-primary-container: #E4E4E7;
-  --color-dark-on-primary-container: #09090B;
-  --color-dark-secondary: #D4D4D8;
-  --color-dark-on-secondary: #09090B;
-  --color-dark-secondary-container: #27272A;
-  --color-dark-on-secondary-container: #E4E4E7;
-  --color-dark-tertiary: #A1A1AA;
-  --color-dark-on-tertiary: #09090B;
-  --color-dark-tertiary-container: #27272A;
-  --color-dark-on-tertiary-container: #F4F4F5;
-  --color-dark-error: #FFB4AB;
-  --color-dark-on-error: #690005;
-  --color-dark-error-container: #93000A;
-  --color-dark-on-error-container: #FFDAD6;
-  --color-dark-background: #09090B;
-  --color-dark-on-background: #FAFAFA;
-  --color-dark-surface: #09090B;
-  --color-dark-surface-dim: #09090B;
-  --color-dark-surface-bright: #27272A;
-  --color-dark-surface-container-lowest: #050507;
-  --color-dark-surface-container-low: #111114;
-  --color-dark-surface-container: #18181B;
-  --color-dark-surface-container-high: #222226;
-  --color-dark-surface-container-highest: #2C2C32;
-  --color-dark-on-surface: #FAFAFA;
-  --color-dark-surface-variant: #27272A;
-  --color-dark-on-surface-variant: #A1A1AA;
-  --color-dark-outline: #71717A;
-  --color-dark-outline-variant: #27272A;
-  --color-dark-inverse-surface: #FAFAFA;
-  --color-dark-inverse-on-surface: #18181B;
-  --color-dark-inverse-primary: #09090B;
+  --color-dark-primary: var(--gt-primary);
+  --color-dark-on-primary: var(--gt-on-primary);
+  --color-dark-primary-container: var(--gt-primary-container);
+  --color-dark-on-primary-container: var(--gt-on-primary-container);
+  --color-dark-secondary: var(--gt-secondary);
+  --color-dark-on-secondary: var(--gt-on-secondary);
+  --color-dark-secondary-container: var(--gt-secondary-container);
+  --color-dark-on-secondary-container: var(--gt-on-secondary-container);
+  --color-dark-tertiary: var(--gt-tertiary);
+  --color-dark-on-tertiary: var(--gt-on-tertiary);
+  --color-dark-tertiary-container: var(--gt-tertiary-container);
+  --color-dark-on-tertiary-container: var(--gt-on-tertiary-container);
+  --color-dark-error: var(--gt-error);
+  --color-dark-on-error: var(--gt-on-error);
+  --color-dark-error-container: var(--gt-error-container);
+  --color-dark-on-error-container: var(--gt-on-error-container);
+  --color-dark-background: var(--gt-background);
+  --color-dark-on-background: var(--gt-on-background);
+  --color-dark-surface: var(--gt-surface);
+  --color-dark-surface-dim: var(--gt-surface-dim);
+  --color-dark-surface-bright: var(--gt-surface-bright);
+  --color-dark-surface-container-lowest: var(--gt-surface-container-lowest);
+  --color-dark-surface-container-low: var(--gt-surface-container-low);
+  --color-dark-surface-container: var(--gt-surface-container);
+  --color-dark-surface-container-high: var(--gt-surface-container-high);
+  --color-dark-surface-container-highest: var(--gt-surface-container-highest);
+  --color-dark-on-surface: var(--gt-on-surface);
+  --color-dark-surface-variant: var(--gt-surface-variant);
+  --color-dark-on-surface-variant: var(--gt-on-surface-variant);
+  --color-dark-outline: var(--gt-outline);
+  --color-dark-outline-variant: var(--gt-outline-variant);
+  --color-dark-inverse-surface: var(--gt-inverse-surface);
+  --color-dark-inverse-on-surface: var(--gt-inverse-on-surface);
+  --color-dark-inverse-primary: var(--gt-inverse-primary);
 
   --radius-sm: 4px;
   --radius: 8px;
@@ -187,9 +275,9 @@
 
 html {
   scroll-behavior: smooth;
-  background-color: #09090B;
-  color: #FAFAFA;
-  scrollbar-color: #27272A #09090B;
+  background-color: var(--gt-surface);
+  color: var(--gt-on-surface);
+  scrollbar-color: var(--gt-outline-variant) var(--gt-surface);
   scrollbar-width: thin;
 }
 
@@ -266,7 +354,7 @@ a {
       var(--sb-tint) calc(var(--sb-tint-opacity) * 100%),
       transparent
     );
-    box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.25);
     -webkit-backdrop-filter: blur(var(--sb-blur));
     backdrop-filter: blur(var(--sb-blur));
     cursor: pointer;
@@ -324,6 +412,143 @@ a {
     display: inline-flex;
     align-items: center;
     gap: inherit;
+  }
+
+  .gradient-waves-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .gradient-waves-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .jelly-radio {
+    --jr-chip: #27272a;
+    --jr-active: #f5f5f5;
+    --jr-text: #f5f5f5;
+    --jr-active-text: #18181b;
+    --jr-gap: 8px;
+    --jr-radius: 18px;
+    --jr-h: 36px;
+    --jr-font: 13px;
+    --jr-px: 16px;
+    --jr-pad-x: 16px;
+    --jr-pad-y: 6px;
+    --jr-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+    display: inline-flex;
+    align-items: center;
+    gap: var(--jr-gap);
+    padding: var(--jr-pad-y) var(--jr-pad-x);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .jelly-radio[data-disabled] {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .jelly-radio__chip {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    transform-origin: 50% 50%;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .jelly-radio__chip:focus-visible .jelly-radio__skin {
+    outline: 2px solid var(--color-dark-primary);
+    outline-offset: 2px;
+  }
+
+  .jelly-radio__chip[data-on='true'] {
+    cursor: default;
+  }
+
+  .jelly-radio:not([data-disabled]) .jelly-radio__chip:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  .jelly-radio__skin {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4em;
+    height: var(--jr-h);
+    padding: 0 var(--jr-px);
+    border-radius: var(--jr-radius);
+    overflow: hidden;
+    background: var(--jr-chip);
+    color: var(--jr-text);
+    font-size: var(--jr-font);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      transform 160ms var(--jr-ease-out),
+      background-color 200ms ease,
+      color 200ms ease;
+  }
+
+  .jelly-radio__skin::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--jr-text);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .jelly-radio__chip[data-on='false']:not(:disabled):hover .jelly-radio__skin::before {
+      opacity: 0.11;
+    }
+  }
+
+  .jelly-radio__chip:active .jelly-radio__skin {
+    transform: scale(0.97);
+  }
+
+  .jelly-radio__chip[data-on='true'] .jelly-radio__skin {
+    background: var(--jr-active);
+    color: var(--jr-active-text);
+  }
+
+  .jelly-radio__icon {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .jelly-radio--mobile .jelly-radio__skin {
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .jelly-radio__chip:active .jelly-radio__skin {
+      transform: none;
+    }
   }
 }
 

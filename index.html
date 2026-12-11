@@ -3,12 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('goatrail_theme_v1');
+          var isDark = t !== 'light';
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
     <title>GoaTrail — Cyber Fraud Intake &amp; Investigation Command</title>
     <meta name="description" content="An integrated cybercrime intelligence and investigation platform connecting victims, police investigators and banking institutions to identify fraud networks, coordinate responses and accelerate fund recovery." />
     <meta property="og:title" content="GoaTrail — Cyber Fraud Intake &amp; Investigation Command" />
     <meta property="og:description" content="An integrated cybercrime intelligence and investigation platform connecting victims, police investigators and banking institutions." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="/assets/aistudio/Monochrome_Goa_Coastal_Trail_Logo_0c569ec9.png" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/Monochrome_Goa_Coastal_Trail_Logo_0c569ec9.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Mulish:wght@600;700;800&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
