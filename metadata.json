@@ -1,0 +1,6 @@
+{
+  "name": "CyberShield",
+  "description": "National cyber fraud intake, SHA-256 evidence vault, and police-bank coordination platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
